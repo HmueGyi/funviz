@@ -12,7 +12,9 @@ const VirtualJoystick = ({ ros, velocityTopic = "/cmd_vel" }) => {
     const topic = new ROSLIB.Topic({
       ros,
       name: velocityTopic,
-      messageType: "geometry_msgs/msg/Twist",
+      // Jazzy TurtleBot3 Gazebo consumes TwistStamped. Do not infer the type
+      // from getTopics(): rosbridge may report both types for this name.
+      messageType: "geometry_msgs/msg/TwistStamped",
     });
     cmdVelTopic.current = topic;
 
@@ -43,7 +45,10 @@ const VirtualJoystick = ({ ros, velocityTopic = "/cmd_vel" }) => {
           linear: { x: linear, y: 0, z: 0 },
           angular: { x: 0, y: 0, z: inverse_angular },
         });
-        cmdVelTopic.current.publish(twist);
+        cmdVelTopic.current.publish(new ROSLIB.Message({
+          header: { stamp: { sec: 0, nanosec: 0 }, frame_id: "" },
+          twist,
+        }));
       }
     });
 
@@ -54,7 +59,10 @@ const VirtualJoystick = ({ ros, velocityTopic = "/cmd_vel" }) => {
         linear: { x: 0, y: 0, z: 0 },
         angular: { x: 0, y: 0, z: 0 },
       });
-      cmdVelTopic.current.publish(twist);
+      cmdVelTopic.current.publish(new ROSLIB.Message({
+        header: { stamp: { sec: 0, nanosec: 0 }, frame_id: "" },
+        twist,
+      }));
     });
 
     return () => {
