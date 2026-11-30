@@ -4,7 +4,7 @@ export const CameraContext = createContext();
 
 export const CameraProvider = ({ children }) => {
   const [cameraPosition, setCameraPosition] = useState({ x: 0, y: 0, z: 2 });
-  const [cameraRotation, setCameraRotation] = useState({ x: 0, y: 0 });
+  const [cameraRotation, setCameraRotation] = useState({ z: 0 });
   const [cameraDistance, setCameraDistance] = useState(8);
   const isDragging = useRef(false);
   const lastMousePosition = useRef({ x: 0, y: 0 });
@@ -24,6 +24,20 @@ export const CameraProvider = ({ children }) => {
     event.preventDefault(); // Prevent context menu on right-click
   };
 
+  const panByScreenDelta = (deltaX, deltaY) => {
+    const angle = cameraRotation.z;
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
+    const panX = (-deltaX * cosine - deltaY * sine) * 0.01;
+    const panY = (-deltaX * sine + deltaY * cosine) * 0.01;
+
+    setCameraPosition((prev) => ({
+      x: prev.x + panX,
+      y: prev.y + panY,
+      z: prev.z,
+    }));
+  };
+
   const updateDrag = (event) => {
     if (!isDragging.current) return;
 
@@ -33,16 +47,10 @@ export const CameraProvider = ({ children }) => {
     lastMousePosition.current = { x: event.clientX, y: event.clientY };
 
     if (dragMode.current === "position") {
-      // Update camera position (move)
-      setCameraPosition((prev) => ({
-        x: prev.x - deltaX * 0.01, // Reverse X for more intuitive dragging
-        y: prev.y + deltaY * 0.01,
-        z: prev.z,
-      }));
+      panByScreenDelta(deltaX, deltaY);
     } else if (dragMode.current === "rotation") {
-      // Update camera rotation (rotate)
       setCameraRotation((prev) => ({
-        x: prev.x + deltaX * 0.01 //rotate x
+        z: prev.z + deltaX * 0.01,
       }));
     }
   };
@@ -61,6 +69,7 @@ export const CameraProvider = ({ children }) => {
         setCameraRotation,
         cameraDistance,
         setCameraDistance,
+        panByScreenDelta,
         startDrag,
         updateDrag,
         endDrag,

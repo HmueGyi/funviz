@@ -19,12 +19,15 @@ function Visualizer() {
   const { lidarData } = useContext(LidarContext);
   const {
     cameraPosition,
+    setCameraPosition,
     startDrag,
     updateDrag,
     endDrag,
     cameraRotation,
+    setCameraRotation,
     cameraDistance,
     setCameraDistance,
+    panByScreenDelta,
   } = useContext(CameraContext);
 
   const mountRef = useRef();
@@ -42,6 +45,10 @@ function Visualizer() {
   const goalMarkerRef = useRef(null);
   const actionMessageHandlerRef = useRef(null);
   const pinchDistanceRef = useRef(null);
+  const lastTouchPositionRef = useRef(null);
+  const lastPanCenterRef = useRef(null);
+  const cameraInitializedFromOdomRef = useRef(false);
+  const userMovedCameraRef = useRef(false);
   const [goPoseMode, setGoPoseMode] = useState(false);
   const [goalStatus, setGoalStatus] = useState("");
 
@@ -190,7 +197,7 @@ function Visualizer() {
     const camera = cameraRef.current;
     if (camera) {
       camera.position.set(cameraPosition.x, cameraPosition.y, cameraDistance);
-      camera.rotation.set(0, 0, 0);
+      camera.rotation.set(0, 0, cameraRotation.z);
     }
 
     if (odomData) {
@@ -201,10 +208,14 @@ function Visualizer() {
         gridHelperRef.current.rotation.set(Math.PI / 2 , 0, 0);
       }
 
-      camera.position.set(position.x, position.y, cameraDistance);
-      camera.rotation.set(0, 0, 0);
+      if (!cameraInitializedFromOdomRef.current) {
+        cameraInitializedFromOdomRef.current = true;
+        if (!userMovedCameraRef.current) {
+          setCameraPosition({ x: position.x, y: position.y, z: cameraPosition.z });
+        }
+      }
     }
-  }, [cameraPosition, cameraRotation, cameraDistance, odomData]);
+  }, [cameraPosition, cameraRotation, cameraDistance, odomData, setCameraPosition]);
 
   const getWorldPoint = (event) => {
     if (!cameraRef.current || !mountRef.current) return null;
@@ -245,6 +256,7 @@ function Visualizer() {
 
   const handleCanvasMouseDown = (event) => {
     if (!goPoseMode) {
+      userMovedCameraRef.current = true;
       startDrag(event);
       return;
     }
@@ -368,28 +380,76 @@ function Visualizer() {
   };
 
   const handleTouchStart = (event) => {
-    if (event.touches.length === 2) {
-      endDrag();
+    const touches = event.touches;
+    userMovedCameraRef.current = true;
+    if (touches.length === 1) {
+      lastTouchPositionRef.current = {
+        x: touches[0].clientX,
+        y: touches[0].clientY,
+      };
+    } else if (touches.length === 2) {
       pinchDistanceRef.current = Math.hypot(
-        event.touches[0].clientX - event.touches[1].clientX,
-        event.touches[0].clientY - event.touches[1].clientY
+        touches[0].clientX - touches[1].clientX,
+        touches[0].clientY - touches[1].clientY
       );
+    } else if (touches.length >= 3) {
+      lastPanCenterRef.current = getTouchCenter(touches);
     }
   };
 
   const handleTouchMove = (event) => {
-    if (event.touches.length !== 2 || !pinchDistanceRef.current) return;
-    const nextDistance = Math.hypot(
-      event.touches[0].clientX - event.touches[1].clientX,
-      event.touches[0].clientY - event.touches[1].clientY
-    );
-    const zoomFactor = pinchDistanceRef.current / Math.max(nextDistance, 1);
-    setCameraDistance((distance) => THREE.MathUtils.clamp(distance * zoomFactor, 1.5, 50));
-    pinchDistanceRef.current = nextDistance;
+    const touches = event.touches;
+    if (touches.length === 1 && lastTouchPositionRef.current) {
+      const current = { x: touches[0].clientX, y: touches[0].clientY };
+      const deltaX = current.x - lastTouchPositionRef.current.x;
+      setCameraRotation((rotation) => ({ z: rotation.z + deltaX * 0.01 }));
+      lastTouchPositionRef.current = current;
+    } else if (touches.length === 2) {
+      const nextDistance = Math.hypot(
+        touches[0].clientX - touches[1].clientX,
+        touches[0].clientY - touches[1].clientY
+      );
+      if (pinchDistanceRef.current) {
+        const zoomFactor = pinchDistanceRef.current / Math.max(nextDistance, 1);
+        setCameraDistance((distance) => THREE.MathUtils.clamp(distance * zoomFactor, 1.5, 50));
+      }
+      pinchDistanceRef.current = nextDistance;
+    } else if (touches.length >= 3) {
+      const current = getTouchCenter(touches);
+      if (lastPanCenterRef.current) {
+        const deltaX = current.x - lastPanCenterRef.current.x;
+        const deltaY = current.y - lastPanCenterRef.current.y;
+        panByScreenDelta(deltaX, deltaY);
+      }
+      lastPanCenterRef.current = current;
+    }
   };
 
   const handleTouchEnd = (event) => {
-    if (event.touches.length < 2) pinchDistanceRef.current = null;
+    pinchDistanceRef.current = null;
+    lastTouchPositionRef.current = null;
+    lastPanCenterRef.current = null;
+    if (event.touches.length === 1) {
+      lastTouchPositionRef.current = {
+        x: event.touches[0].clientX,
+        y: event.touches[0].clientY,
+      };
+    } else if (event.touches.length === 2) {
+      pinchDistanceRef.current = Math.hypot(
+        event.touches[0].clientX - event.touches[1].clientX,
+        event.touches[0].clientY - event.touches[1].clientY
+      );
+    } else if (event.touches.length >= 3) {
+      lastPanCenterRef.current = getTouchCenter(event.touches);
+    }
+  };
+
+  const getTouchCenter = (touches) => {
+    const center = Array.from(touches).reduce(
+      (sum, touch) => ({ x: sum.x + touch.clientX, y: sum.y + touch.clientY }),
+      { x: 0, y: 0 }
+    );
+    return { x: center.x / touches.length, y: center.y / touches.length };
   };
 
   const handleJoystickMove = ({ linear, angular }) => {
@@ -439,6 +499,9 @@ function Visualizer() {
         <div
           className={`canvas-stage${goPoseMode ? " pose-mode" : ""}`}
           data-camera-distance={cameraDistance}
+          data-camera-rotation={cameraRotation.z}
+          data-camera-x={cameraPosition.x}
+          data-camera-y={cameraPosition.y}
           onMouseDown={handleCanvasMouseDown}
           onMouseMove={handleCanvasMouseMove}
           onMouseUp={handleCanvasMouseUp}
@@ -447,6 +510,7 @@ function Visualizer() {
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
+          onContextMenu={(event) => event.preventDefault()}
         >
           <div className="canvas-mount" ref={mountRef} />
         </div>
