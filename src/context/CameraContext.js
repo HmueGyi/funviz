@@ -50,7 +50,7 @@ export const CameraProvider = ({ children }) => {
       panByScreenDelta(deltaX, deltaY);
     } else if (dragMode.current === "rotation") {
       setCameraRotation((prev) => ({
-        z: prev.z + deltaX * 0.01,
+        z: prev.z - deltaX * 0.01,
       }));
     }
   };

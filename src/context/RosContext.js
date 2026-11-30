@@ -4,12 +4,20 @@ import ROSLIB from "roslib";
 
 export const RosContext = createContext();
 
+const getRosBridgeUrl = () => {
+  const configuredUrl = process.env.REACT_APP_ROSBRIDGE_URL;
+  if (configuredUrl) return configuredUrl;
+
+  const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${protocol}://${window.location.hostname}:9090`;
+};
+
 export const RosProvider = ({ children }) => {
   const [ros, setRos] = useState(null);
 
   useEffect(() => {
     const rosInstance = new ROSLIB.Ros({
-      url: "ws://localhost:9090", // WebSocket server address
+      url: getRosBridgeUrl(),
     });
 
     rosInstance.on("connection", () => {

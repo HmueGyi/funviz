@@ -39,6 +39,7 @@ function Visualizer() {
   const sceneRef = useRef(null);
   const lidarPointsRef = useRef([]);
   const [sceneReady, setSceneReady] = useState(false);
+  const [rosConnected, setRosConnected] = useState(Boolean(ros?.isConnected));
 
   const { mapData } = useContext(MapContext);
   const mapMeshRef = useRef(null);
@@ -65,6 +66,27 @@ function Visualizer() {
     if (actionMessageHandlerRef.current && ros?.socket) {
       ros.socket.removeEventListener("message", actionMessageHandlerRef.current);
     }
+  }, [ros]);
+
+  useEffect(() => {
+    if (!ros) {
+      setRosConnected(false);
+      return undefined;
+    }
+
+    const handleConnection = () => setRosConnected(true);
+    const handleDisconnect = () => setRosConnected(false);
+
+    ros.on("connection", handleConnection);
+    ros.on("close", handleDisconnect);
+    ros.on("error", handleDisconnect);
+    setRosConnected(Boolean(ros.isConnected));
+
+    return () => {
+      ros.off("connection", handleConnection);
+      ros.off("close", handleDisconnect);
+      ros.off("error", handleDisconnect);
+    };
   }, [ros]);
 
   // Map Visualization Effect
@@ -488,7 +510,7 @@ function Visualizer() {
     if (touches.length === 1 && lastTouchPositionRef.current) {
       const current = { x: touches[0].clientX, y: touches[0].clientY };
       const deltaX = current.x - lastTouchPositionRef.current.x;
-      setCameraRotation((rotation) => ({ z: rotation.z + deltaX * 0.01 }));
+      setCameraRotation((rotation) => ({ z: rotation.z - deltaX * 0.01 }));
       lastTouchPositionRef.current = current;
     } else if (touches.length === 2) {
       const nextDistance = Math.hypot(
@@ -577,9 +599,9 @@ function Visualizer() {
               <span className="go-pose-icon" aria-hidden="true">&#10148;</span>
               {goPoseMode ? "Cancel pose" : "Go Pose"}
             </button>
-            <div className="header-context">
+            <div className={`header-context ${rosConnected ? "connected" : "disconnected"}`}>
               <span className="context-dot" aria-hidden="true" />
-              <span>ROS 2</span>
+              <span>{rosConnected ? "CONNECTED" : "DISCONNECTED"}</span>
               <span className="context-divider" />
               <span>{mapData ? "MAP RECEIVING" : "WAITING FOR MAP"}</span>
             </div>

@@ -122,8 +122,16 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px rgba(201, 239, 116, 0.45);
+}
+
+.header-context.connected .context-dot {
+  background: #7bdc86;
+  box-shadow: 0 0 10px rgba(123, 220, 134, 0.45);
+}
+
+.header-context.disconnected .context-dot {
+  background: #ed7467;
+  box-shadow: 0 0 10px rgba(237, 116, 103, 0.4);
 }
 
 .context-divider {

@@ -1,5 +1,5 @@
 // src/components/NavPanel.js
-import React, { useContext, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ROSLIB from "roslib";
 import { TopicsContext } from "../context/TopicsContext";
@@ -17,6 +17,10 @@ const topicFields = [
 ];
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
+const normalizeMessageType = (type) => {
+  const parts = (type || "").replace(/^\//, "").split("/");
+  return parts.length === 2 ? `${parts[0]}/msg/${parts[1]}` : parts.join("/");
+};
 
 const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
   const { topics, setTopics, setAvailableFrames } = useContext(TopicsContext);
@@ -26,6 +30,8 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
   const [feedback, setFeedback] = useState("Select an operating mode");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [topicDraft, setTopicDraft] = useState(topics);
+  const [availableTopics, setAvailableTopics] = useState([]);
+  const [topicDiscoveryState, setTopicDiscoveryState] = useState("idle");
 
   const availableFrames = useMemo(() => Array.from(new Set([
     ...frameIds.map(normalizeFrameId),
@@ -65,6 +71,28 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
       ros.off("close", handleClose);
     };
   }, [ros]);
+
+  const refreshTopics = useCallback(() => {
+    if (!ros?.isConnected) {
+      setTopicDiscoveryState("ROS connection unavailable");
+      return;
+    }
+    setTopicDiscoveryState("Loading topics...");
+    ros.getTopics((result) => {
+      const discoveredTopics = (result.topics || []).map((name, index) => ({
+        name,
+        type: result.types?.[index] || "",
+      }));
+      setAvailableTopics(discoveredTopics);
+      setTopicDiscoveryState(`${discoveredTopics.length} topics found`);
+    }, (error) => {
+      setTopicDiscoveryState(`Topic discovery failed: ${error}`);
+    });
+  }, [ros]);
+
+  useEffect(() => {
+    if (ros?.isConnected) refreshTopics();
+  }, [ros, connectionState, refreshTopics]);
 
   const handleModeSelect = (mode) => {
     if (!ros?.isConnected) {
@@ -163,18 +191,45 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
               </select>
             </label>
             <div className="topic-list-heading">TOPIC SUBSCRIPTIONS</div>
+            <button
+              className="topic-refresh"
+              type="button"
+              onClick={refreshTopics}
+              disabled={!ros?.isConnected}
+            >
+              Refresh available topics
+              <span>{topicDiscoveryState}</span>
+            </button>
             <div className="topic-list" aria-label="ROS topic settings">
               {topicFields.map(([key, label, type]) => (
                 <label className="topic-field" key={key}>
                   <span>{label}<small>{type}</small></span>
-                  <input
+                  <select
                     aria-label={`${label} topic`}
                     value={topicDraft[key] || ""}
-                    onChange={(event) => setTopicDraft((current) => ({
-                      ...current,
-                      [key]: event.target.value,
-                    }))}
-                  />
+                    onChange={(event) => setTopicDraft((current) => ({ ...current, [key]: event.target.value }))}
+                  >
+                    {(() => {
+                      const matchingTopics = availableTopics.filter((topic) => (
+                        normalizeMessageType(topic.type) === normalizeMessageType(type)
+                      ));
+                      const currentTopic = topicDraft[key] || topics[key];
+                      const currentIsDiscovered = matchingTopics.some((topic) => topic.name === currentTopic);
+                      return (
+                        <>
+                          {!currentIsDiscovered && currentTopic && (
+                            <option value={currentTopic}>{currentTopic} (not discovered)</option>
+                          )}
+                          {matchingTopics.length === 0 && !currentTopic && (
+                            <option value="">No matching topics found</option>
+                          )}
+                          {matchingTopics.map((topic) => (
+                            <option key={topic.name} value={topic.name}>{topic.name}</option>
+                          ))}
+                        </>
+                      );
+                    })()}
+                  </select>
                 </label>
               ))}
             </div>
