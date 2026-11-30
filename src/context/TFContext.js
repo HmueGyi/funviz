@@ -3,11 +3,59 @@ import ROSLIB from "roslib";
 import * as THREE from "three";
 import { TopicsContext } from "./TopicsContext";
 
-export const TFContext = createContext();
+export const TFContext = createContext({ frameIds: [] });
 
-export const TFProvider = ({ ros, sceneRef, children }) => {
+export const TFProvider = ({ ros, sceneRef, fixedFrame, transformPose, transformRevision, children }) => {
   const tfGroupsRef = useRef({});
+  const knownFrameIdsRef = useRef(new Set());
+  const rawTransformsRef = useRef(new Map());
+  const [frameIds, setFrameIds] = React.useState([]);
   const { topics } = useContext(TopicsContext);
+
+  const addFrameIds = (transforms) => {
+    let changed = false;
+    transforms.forEach(({ header, child_frame_id }) => {
+      [header?.frame_id, child_frame_id].filter(Boolean).forEach((frameId) => {
+        const normalized = frameId.replace(/^\//, "");
+        if (!knownFrameIdsRef.current.has(normalized)) {
+          knownFrameIdsRef.current.add(normalized);
+          changed = true;
+        }
+      });
+    });
+    if (changed) setFrameIds(Array.from(knownFrameIdsRef.current));
+  };
+
+  const applyFrameTransform = useCallback((transform) => {
+    const { translation, rotation } = transform.transform;
+    const group = tfGroupsRef.current[transform.child_frame_id];
+    if (!group) return;
+
+    const pose = typeof transformPose === "function"
+      ? transformPose(
+        translation,
+        rotation,
+        transform.header?.frame_id,
+        fixedFrame
+      )
+      : null;
+    if (pose) {
+      group.position.set(pose.position.x, pose.position.y, pose.position.z);
+      group.quaternion.set(
+        pose.orientation.x,
+        pose.orientation.y,
+        pose.orientation.z,
+        pose.orientation.w
+      );
+    } else {
+      group.position.set(translation.x, translation.y, translation.z);
+      group.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+    }
+  }, [fixedFrame, transformPose]);
+
+  useEffect(() => {
+    rawTransformsRef.current.forEach(applyFrameTransform);
+  }, [applyFrameTransform, transformRevision]);
 
   useEffect(() => {
     if (!ros) return;
@@ -20,9 +68,10 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
     });
 
     tfListener.subscribe((message) => {
+      addFrameIds(message.transforms);
       message.transforms.forEach((transform) => {
-        const { translation, rotation } = transform.transform;
         const { child_frame_id } = transform;
+        rawTransformsRef.current.set(child_frame_id, transform);
 
         // Manage TF groups in the scene
         if (!tfGroupsRef.current[child_frame_id]) {
@@ -38,12 +87,7 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
           }
         }
 
-        // Update TF group position and rotation
-        const group = tfGroupsRef.current[child_frame_id];
-        if (group) {
-          group.position.set(translation.x, translation.y, translation.z);
-          group.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
-        }
+        applyFrameTransform(transform);
       });
     });
 
@@ -55,9 +99,10 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
     });
 
     tfStaticListener.subscribe((message) => {
+      addFrameIds(message.transforms);
       message.transforms.forEach((transform) => {
-        const { translation, rotation } = transform.transform;
         const { child_frame_id } = transform;
+        rawTransformsRef.current.set(child_frame_id, transform);
 
         // Manage TF groups in the scene
         if (!tfGroupsRef.current[child_frame_id]) {
@@ -73,12 +118,7 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
           }
         }
 
-        // Update TF group position and rotation
-        const group = tfGroupsRef.current[child_frame_id];
-        if (group) {
-          group.position.set(translation.x, translation.y, translation.z);
-          group.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
-        }
+        applyFrameTransform(transform);
       });
     });
 
@@ -86,7 +126,7 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
       tfListener.unsubscribe();
       tfStaticListener.unsubscribe();
     };
-  }, [ros, sceneRef, topics.tf, topics.tfStatic]);
+  }, [ros, sceneRef, topics.tf, topics.tfStatic, applyFrameTransform]);
 
   // Function to get specific TF frame data
   const getTFFrameData = useCallback(
@@ -104,7 +144,7 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
   );
 
   return (
-    <TFContext.Provider value={{ tfGroupsRef, getTFFrameData }}>
+    <TFContext.Provider value={{ tfGroupsRef, getTFFrameData, frameIds }}>
       {children}
     </TFContext.Provider>
   );

@@ -9,14 +9,18 @@ import { CameraContext } from "./context/CameraContext";
 import { MapContext } from "./context/MapContext";
 import { TFProvider } from "./context/TFContext";
 import { OdomContext } from "./context/OdomContext"
+import { TopicsContext } from "./context/TopicsContext";
 import { Routes, Route, Navigate } from "react-router-dom";
 import ProgrammingSession from "./pages/ProgrammingSession";
 
 import * as THREE from "three";
 
+const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
+
 function Visualizer() {
   const ros = useContext(RosContext);
-  const { lidarData } = useContext(LidarContext);
+  const { topics, fixedFrame, setFixedFrame, availableFrames } = useContext(TopicsContext);
+  const { lidarData, lidarFrameId } = useContext(LidarContext);
   const {
     cameraPosition,
     setCameraPosition,
@@ -38,9 +42,13 @@ function Visualizer() {
 
   const { mapData } = useContext(MapContext);
   const mapMeshRef = useRef(null);
-  const { odomData } = useContext(OdomContext);
+  const mapSourcePoseRef = useRef(null);
+  const { odomData, transformPose, transformRevision } = useContext(OdomContext);
 
-  const gridHelperRef = useRef(null);
+  const actionFrame = fixedFrame
+    || ["map", "odom", "base_link"].find((frame) => availableFrames.includes(frame))
+    || "base_link";
+
   const goalStartRef = useRef(null);
   const goalMarkerRef = useRef(null);
   const actionMessageHandlerRef = useRef(null);
@@ -49,6 +57,7 @@ function Visualizer() {
   const lastPanCenterRef = useRef(null);
   const cameraInitializedFromOdomRef = useRef(false);
   const userMovedCameraRef = useRef(false);
+  const lastCenteredFrameRef = useRef(null);
   const [goPoseMode, setGoPoseMode] = useState(false);
   const [goalStatus, setGoalStatus] = useState("");
 
@@ -98,14 +107,17 @@ function Visualizer() {
       : 0;
     const centerX = width * resolution / 2;
     const centerY = height * resolution / 2;
-    const originPosition = origin?.position || { x: 0, y: 0 };
-
-    mapMesh.position.set(
-      originPosition.x + Math.cos(yaw) * centerX - Math.sin(yaw) * centerY,
-      originPosition.y + Math.sin(yaw) * centerX + Math.cos(yaw) * centerY,
-      -0.2
-    );
-    mapMesh.rotation.z = yaw;
+    const originPosition = origin?.position || { x: 0, y: 0, z: 0 };
+    const sourceOrientation = origin?.orientation || { x: 0, y: 0, z: 0, w: 1 };
+    mapSourcePoseRef.current = {
+      position: {
+        x: originPosition.x + Math.cos(yaw) * centerX - Math.sin(yaw) * centerY,
+        y: originPosition.y + Math.sin(yaw) * centerX + Math.cos(yaw) * centerY,
+        z: originPosition.z || 0,
+      },
+      orientation: sourceOrientation,
+      frameId: mapData.header?.frame_id || "",
+    };
     mapMesh.renderOrder = -10;
 
     if (mapMeshRef.current) {
@@ -117,6 +129,23 @@ function Visualizer() {
     sceneRef.current.add(mapMesh);
     mapMeshRef.current = mapMesh;
   }, [mapData, sceneReady]);
+
+  useEffect(() => {
+    const mapMesh = mapMeshRef.current;
+    const sourcePose = mapSourcePoseRef.current;
+    if (!mapMesh || !sourcePose) return;
+
+    const pose = transformPose(
+      sourcePose.position,
+      sourcePose.orientation,
+      sourcePose.frameId,
+      actionFrame
+    ) || sourcePose;
+    const { x, y, z } = pose.position;
+    const { x: qx, y: qy, z: qz, w: qw } = pose.orientation;
+    mapMesh.position.set(x, y, z - 0.2);
+    mapMesh.rotation.z = Math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy ** 2 + qz ** 2));
+  }, [actionFrame, mapData, transformPose, transformRevision]);
 
   // Scene Initialization
   useEffect(() => {
@@ -136,7 +165,6 @@ function Visualizer() {
     gridHelper.position.set(0, 0, 0);
     gridHelper.renderOrder = -5;
     scene.add(gridHelper);
-    gridHelperRef.current = gridHelper;
 
     const handleResize = () => {
       const { clientWidth, clientHeight } = mountRef.current;
@@ -184,14 +212,39 @@ function Visualizer() {
 
   useEffect(() => {
     if (lidarPointsRef.current && lidarData.length > 0) {
-      const positions = new Float32Array(lidarData.flatMap((point) => [point.x, point.y, point.z + 0.15]));
+      const sensorPose = lidarFrameId
+        ? transformPose(
+          { x: 0, y: 0, z: 0 },
+          { x: 0, y: 0, z: 0, w: 1 },
+          lidarFrameId,
+          actionFrame
+        )
+        : null;
+      const sensorOrientation = sensorPose
+        ? new THREE.Quaternion(
+          sensorPose.orientation.x,
+          sensorPose.orientation.y,
+          sensorPose.orientation.z,
+          sensorPose.orientation.w
+        )
+        : null;
+      const sensorPosition = sensorPose
+        ? new THREE.Vector3(sensorPose.position.x, sensorPose.position.y, sensorPose.position.z)
+        : new THREE.Vector3();
+      const positions = new Float32Array(lidarData.length * 3);
+      lidarData.forEach((point, index) => {
+        const fixedPoint = new THREE.Vector3(point.x, point.y, point.z);
+        if (sensorOrientation) fixedPoint.applyQuaternion(sensorOrientation);
+        fixedPoint.add(sensorPosition);
+        positions.set([fixedPoint.x, fixedPoint.y, fixedPoint.z + 0.15], index * 3);
+      });
       lidarPointsRef.current.setAttribute(
         "position",
         new THREE.BufferAttribute(positions, 3)
       );
       lidarPointsRef.current.computeBoundingSphere();
     }
-  }, [lidarData]);
+  }, [actionFrame, lidarData, lidarFrameId, transformPose, transformRevision]);
 
   useEffect(() => {
     const camera = cameraRef.current;
@@ -203,11 +256,6 @@ function Visualizer() {
     if (odomData) {
       const { position } = odomData;
 
-      if (gridHelperRef.current) {
-        gridHelperRef.current.position.set(position.x, position.y, 0);
-        gridHelperRef.current.rotation.set(Math.PI / 2 , 0, 0);
-      }
-
       if (!cameraInitializedFromOdomRef.current) {
         cameraInitializedFromOdomRef.current = true;
         if (!userMovedCameraRef.current) {
@@ -216,6 +264,44 @@ function Visualizer() {
       }
     }
   }, [cameraPosition, cameraRotation, cameraDistance, odomData, setCameraPosition]);
+
+  useEffect(() => {
+    if (!actionFrame) return;
+    if (lastCenteredFrameRef.current === actionFrame) return;
+    if (userMovedCameraRef.current && lastCenteredFrameRef.current === null) {
+      lastCenteredFrameRef.current = actionFrame;
+      return;
+    }
+
+    if (actionFrame === normalizeFrameId(mapData?.header?.frame_id) && mapData?.info) {
+      const { width, height, resolution, origin } = mapData.info;
+      const yaw = origin?.orientation
+        ? Math.atan2(
+          2 * (origin.orientation.w * origin.orientation.z + origin.orientation.x * origin.orientation.y),
+          1 - 2 * (origin.orientation.y ** 2 + origin.orientation.z ** 2)
+        )
+        : 0;
+      const centerX = width * resolution / 2;
+      const centerY = height * resolution / 2;
+      const originPosition = origin?.position || { x: 0, y: 0 };
+      setCameraPosition({
+        x: originPosition.x + Math.cos(yaw) * centerX - Math.sin(yaw) * centerY,
+        y: originPosition.y + Math.sin(yaw) * centerX + Math.cos(yaw) * centerY,
+        z: cameraPosition.z,
+      });
+      lastCenteredFrameRef.current = actionFrame;
+    } else if (actionFrame === normalizeFrameId(odomData?.frameId)) {
+      setCameraPosition({ x: 0, y: 0, z: cameraPosition.z });
+      lastCenteredFrameRef.current = actionFrame;
+    } else if (actionFrame === "base_link" && odomData?.position) {
+      setCameraPosition({
+        x: odomData.position.x,
+        y: odomData.position.y,
+        z: cameraPosition.z,
+      });
+      lastCenteredFrameRef.current = actionFrame;
+    }
+  }, [actionFrame, cameraPosition.z, mapData, odomData, setCameraPosition]);
 
   const getWorldPoint = (event) => {
     if (!cameraRef.current || !mountRef.current) return null;
@@ -339,7 +425,7 @@ function Visualizer() {
       action_type: "nav2_msgs/action/NavigateToPose",
       args: {
         pose: {
-          header: { stamp: { sec: 0, nanosec: 0 }, frame_id: "map" },
+          header: { stamp: { sec: 0, nanosec: 0 }, frame_id: actionFrame },
           pose: {
             position: { x: start.x, y: start.y, z: 0 },
             orientation: {
@@ -461,7 +547,14 @@ function Visualizer() {
   };
 
   return (
-    <TFProvider ros={ros} sceneRef={sceneRef} cameraRef={cameraRef}>
+    <TFProvider
+      ros={ros}
+      sceneRef={sceneRef}
+      cameraRef={cameraRef}
+      fixedFrame={actionFrame}
+      transformPose={transformPose}
+      transformRevision={transformRevision}
+    >
       <div className="App visualizer-shell">
         <header className="visualizer-header">
           <div className="header-title">
@@ -492,7 +585,7 @@ function Visualizer() {
             </div>
             <div className="header-coordinate">
               <span>VIEW</span>
-              <strong>XY / TOP</strong>
+              <strong>{actionFrame.toUpperCase()} / XY TOP</strong>
             </div>
           </div>
         </header>
@@ -515,8 +608,19 @@ function Visualizer() {
           <div className="canvas-mount" ref={mountRef} />
         </div>
         {goalStatus && <div className="goal-feedback" role="status">{goalStatus}</div>}
-        <NavPanel ros={ros} />
-        <VirtualJoystick onMove={handleJoystickMove} onEnd={handleJoystickEnd} />
+        <NavPanel
+          ros={ros}
+          fixedFrame={fixedFrame}
+          setFixedFrame={setFixedFrame}
+          mapData={mapData}
+          odomData={odomData}
+        />
+        <VirtualJoystick
+          ros={ros}
+          velocityTopic={topics.velocity}
+          onMove={handleJoystickMove}
+          onEnd={handleJoystickEnd}
+        />
       </div>
     </TFProvider>
   );

@@ -9,6 +9,7 @@ export const LidarProvider = ({ children }) => {
   const ros = useContext(RosContext);
   const { topics } = useContext(TopicsContext);
   const [lidarData, setLidarData] = useState([]);
+  const [lidarFrameId, setLidarFrameId] = useState("");
 
   useEffect(() => {
     if (!ros) return;
@@ -21,6 +22,7 @@ export const LidarProvider = ({ children }) => {
 
     const handleLidarMessage = (message) => {
       const { angle_min, angle_increment, ranges } = message;
+      setLidarFrameId(message.header?.frame_id || "");
       const points = [];
 
       // Convert polar coordinates to Cartesian
@@ -44,7 +46,7 @@ export const LidarProvider = ({ children }) => {
   }, [ros, topics.scan]);
 
   return (
-    <LidarContext.Provider value={{ lidarData }}>
+    <LidarContext.Provider value={{ lidarData, lidarFrameId }}>
       {children}
     </LidarContext.Provider>
   );

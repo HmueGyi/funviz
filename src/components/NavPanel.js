@@ -1,8 +1,9 @@
 // src/components/NavPanel.js
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ROSLIB from "roslib";
 import { TopicsContext } from "../context/TopicsContext";
+import { TFContext } from "../context/TFContext";
 import "./NavPanel.css";
 
 const modes = ["Navigation", "Mapping", "Remapping"];
@@ -12,15 +13,33 @@ const topicFields = [
   ["odometry", "Odometry", "nav_msgs/msg/Odometry"],
   ["tf", "TF", "tf2_msgs/TFMessage"],
   ["tfStatic", "TF static", "tf2_msgs/TFMessage"],
+  ["velocity", "Velocity command", "geometry_msgs/msg/Twist"],
 ];
 
-const NavPanel = ({ ros }) => {
-  const { topics, setTopics } = useContext(TopicsContext);
+const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
+
+const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
+  const { topics, setTopics, setAvailableFrames } = useContext(TopicsContext);
+  const { frameIds = [] } = useContext(TFContext);
   const [connectionState, setConnectionState] = useState("connecting");
   const [activeMode, setActiveMode] = useState(null);
   const [feedback, setFeedback] = useState("Select an operating mode");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [topicDraft, setTopicDraft] = useState(topics);
+
+  const availableFrames = useMemo(() => Array.from(new Set([
+    ...frameIds.map(normalizeFrameId),
+    normalizeFrameId(mapData?.header?.frame_id),
+    normalizeFrameId(odomData?.frameId),
+  ].filter(Boolean))), [frameIds, mapData?.header?.frame_id, odomData?.frameId]);
+
+  useEffect(() => {
+    setAvailableFrames(availableFrames);
+  }, [availableFrames, setAvailableFrames]);
+
+  const defaultFixedFrame = ["map", "odom", "base_link"].find((frame) => availableFrames.includes(frame)) || "base_link";
+  const selectedFixedFrame = fixedFrame || defaultFixedFrame;
+  const frameOptions = Array.from(new Set(["map", "odom", "base_link", ...availableFrames, fixedFrame].filter(Boolean)));
 
   useEffect(() => setTopicDraft(topics), [topics]);
 
@@ -111,7 +130,7 @@ const NavPanel = ({ ros }) => {
         </nav>
       </div>
 
-      <div className="panel-tools">
+      <div className={`panel-tools${advancedOpen ? " advanced-open" : ""}`}>
         <Link className="tool-link programming-link" to="/programming">
           <span className="tool-link-icon" aria-hidden="true">{`</>`}</span>
           <span>Programming session</span>
@@ -130,23 +149,38 @@ const NavPanel = ({ ros }) => {
         {advancedOpen && (
           <form className="topic-editor" onSubmit={handleTopicSave}>
             <div className="topic-editor-heading">
-              <span>ROS TOPICS</span>
-              <span>EDIT SUBSCRIPTIONS</span>
+              <span>ADVANCED SETTINGS</span>
+              <span>ROS FRAME AND TOPICS</span>
             </div>
-            {topicFields.map(([key, label, type]) => (
-              <label className="topic-field" key={key}>
-                <span>{label}<small>{type}</small></span>
-                <input
-                  aria-label={`${label} topic`}
-                  value={topicDraft[key] || ""}
-                  onChange={(event) => setTopicDraft((current) => ({
-                    ...current,
-                    [key]: event.target.value,
-                  }))}
-                />
-              </label>
-            ))}
-            <button className="topic-apply" type="submit">Apply topics</button>
+            <label className="fixed-frame-field">
+              <span>Fixed frame<small>Default priority: map, odom, base_link</small></span>
+              <select
+                aria-label="Fixed frame"
+                value={selectedFixedFrame}
+                onChange={(event) => setFixedFrame(event.target.value)}
+              >
+                {frameOptions.map((frame) => <option key={frame} value={frame}>{frame}</option>)}
+              </select>
+            </label>
+            <div className="topic-list-heading">TOPIC SUBSCRIPTIONS</div>
+            <div className="topic-list" aria-label="ROS topic settings">
+              {topicFields.map(([key, label, type]) => (
+                <label className="topic-field" key={key}>
+                  <span>{label}<small>{type}</small></span>
+                  <input
+                    aria-label={`${label} topic`}
+                    value={topicDraft[key] || ""}
+                    onChange={(event) => setTopicDraft((current) => ({
+                      ...current,
+                      [key]: event.target.value,
+                    }))}
+                  />
+                </label>
+              ))}
+            </div>
+            <button className="topic-apply" type="submit">
+              Apply topics
+            </button>
           </form>
         )}
       </div>

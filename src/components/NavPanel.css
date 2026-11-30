@@ -168,6 +168,10 @@
   padding-bottom: 12px;
 }
 
+.panel-tools.advanced-open {
+  min-height: 0;
+}
+
 .tool-link {
   display: grid;
   grid-template-columns: 24px 1fr 16px;
@@ -212,11 +216,85 @@
 
 .topic-editor {
   display: grid;
+  min-height: 0;
+  max-height: 52vh;
   gap: 9px;
+  overflow: hidden;
   padding: 12px 9px;
   border: 1px solid #303a3b;
   border-radius: 3px;
   background: #1b2122;
+}
+
+.fixed-frame-field {
+  display: grid;
+  gap: 5px;
+  color: #c2cbc5;
+  font-size: 9px;
+}
+
+.fixed-frame-field small {
+  display: block;
+  margin-top: 2px;
+  color: #7d8982;
+  font-size: 7px;
+}
+
+.fixed-frame-field select {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 7px;
+  border: 1px solid #3a4542;
+  border-radius: 2px;
+  outline: none;
+  background: #151a1b;
+  color: #dce8d7;
+  font-family: "Courier New", monospace;
+  font-size: 10px;
+}
+
+.fixed-frame-field select:focus {
+  border-color: #91ad59;
+}
+
+.topic-list-heading {
+  padding-top: 4px;
+  border-top: 1px solid #303a3b;
+  color: #899590;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.topic-list {
+  display: grid;
+  min-height: 0;
+  max-height: 25vh;
+  gap: 9px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 1px 5px 1px 0;
+  scrollbar-color: #748658 #202728;
+  scrollbar-width: thin;
+}
+
+.topic-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.topic-list::-webkit-scrollbar-track {
+  border-radius: 4px;
+  background: #202728;
+}
+
+.topic-list::-webkit-scrollbar-thumb {
+  border: 2px solid #202728;
+  border-radius: 4px;
+  background: #748658;
+}
+
+.topic-list::-webkit-scrollbar-thumb:hover {
+  background: #a4bd67;
 }
 
 .topic-editor-heading {
@@ -372,6 +450,11 @@
 
   .topic-editor {
     grid-column: 1 / -1;
+    max-height: 36vh;
+  }
+
+  .topic-list {
+    max-height: 14vh;
   }
 
   .panel-footer {

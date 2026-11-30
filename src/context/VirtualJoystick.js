@@ -2,27 +2,25 @@ import React, { useEffect, useRef } from "react";
 import nipplejs from "nipplejs";
 import ROSLIB from "roslib";
 
-const VirtualJoystick = ({ rosUrl = "ws://localhost:9090" }) => {
+const VirtualJoystick = ({ ros, velocityTopic = "/cmd_vel" }) => {
   const joystickRef = useRef();
-  const ros = useRef(null);
   const cmdVelTopic = useRef(null);
 
   useEffect(() => {
-    // Initialize ROS connection
-    ros.current = new ROSLIB.Ros({ url: rosUrl });
+    if (!ros) return undefined;
 
-    // Set up the cmd_vel topic publisher
-    cmdVelTopic.current = new ROSLIB.Topic({
-      ros: ros.current,
-      name: "/cmd_vel",
+    const topic = new ROSLIB.Topic({
+      ros,
+      name: velocityTopic,
       messageType: "geometry_msgs/msg/Twist",
     });
+    cmdVelTopic.current = topic;
 
     return () => {
-      // Clean up ROS connection
-      ros.current.close();
+      topic.unadvertise();
+      if (cmdVelTopic.current === topic) cmdVelTopic.current = null;
     };
-  }, [rosUrl]);
+  }, [ros, velocityTopic]);
 
   useEffect(() => {
     const joystick = nipplejs.create({
@@ -35,6 +33,7 @@ const VirtualJoystick = ({ rosUrl = "ws://localhost:9090" }) => {
     // Event listeners for joystick
     joystick.on("move", (evt, data) => {
       if (data.vector) {
+        if (!cmdVelTopic.current) return;
         const linear = parseFloat(data.vector.y.toFixed(2)); // Forward/Backward
         const angular = parseFloat(data.vector.x.toFixed(2)); // Left/Right
         const inverse_angular = -angular;
@@ -49,6 +48,7 @@ const VirtualJoystick = ({ rosUrl = "ws://localhost:9090" }) => {
     });
 
     joystick.on("end", () => {
+      if (!cmdVelTopic.current) return;
       // Stop the robot by publishing zero velocity
       const twist = new ROSLIB.Message({
         linear: { x: 0, y: 0, z: 0 },
