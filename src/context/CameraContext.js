@@ -1,15 +1,17 @@
-import React, { createContext, useState, useRef, useEffect } from "react";
+import React, { createContext, useState, useRef } from "react";
 
 export const CameraContext = createContext();
 
 export const CameraProvider = ({ children }) => {
   const [cameraPosition, setCameraPosition] = useState({ x: 0, y: 0, z: 2 });
   const [cameraRotation, setCameraRotation] = useState({ x: 0, y: 0 });
+  const [cameraDistance, setCameraDistance] = useState(8);
   const isDragging = useRef(false);
   const lastMousePosition = useRef({ x: 0, y: 0 });
   const dragMode = useRef(null); // Tracks left/right drag modes
 
   const startDrag = (event) => {
+    if (event.button !== 0 && event.button !== 2) return;
     if (event.button === 0) {
       // Left-click for camera position dragging
       dragMode.current = "position";
@@ -50,27 +52,6 @@ export const CameraProvider = ({ children }) => {
     dragMode.current = null;
   };
 
-  // Add event listeners to the window for drag events
-  useEffect(() => {
-    const handleMouseMove = (event) => updateDrag(event);
-    const handleMouseUp = () => endDrag();
-    const handleMouseDown = (event) => startDrag(event);
-
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-    window.addEventListener("mousedown", handleMouseDown);
-
-    // Prevent the default context menu from appearing on right-click
-    window.addEventListener("contextmenu", (e) => e.preventDefault());
-
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-      window.removeEventListener("mousedown", handleMouseDown);
-      window.removeEventListener("contextmenu", (e) => e.preventDefault());
-    };
-  }, []);
-
   return (
     <CameraContext.Provider
       value={{
@@ -78,6 +59,11 @@ export const CameraProvider = ({ children }) => {
         setCameraPosition,
         cameraRotation,
         setCameraRotation,
+        cameraDistance,
+        setCameraDistance,
+        startDrag,
+        updateDrag,
+        endDrag,
       }}
     >
       {children}

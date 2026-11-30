@@ -29,6 +29,7 @@
   inset: 0 0 auto 0;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   min-height: 72px;
   padding: 0 26px 0 292px;
   border-bottom: 1px solid rgba(202, 221, 207, 0.16);
@@ -62,11 +63,59 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 auto;
   color: #b7c1bb;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.07em;
+}
+
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-left: auto;
+}
+
+.go-pose-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 98px;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid #687c4d;
+  border-radius: 3px;
+  background: #344127;
+  color: #d7f39a;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.go-pose-button:hover,
+.go-pose-button.active {
+  background: #c9ef74;
+  color: #1d2716;
+}
+
+.go-pose-icon {
+  font-size: 14px;
+}
+
+.goal-feedback {
+  position: absolute;
+  z-index: 3;
+  top: 84px;
+  right: 24px;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 9px 12px;
+  border: 1px solid #667a4a;
+  border-radius: 3px;
+  background: rgba(21, 26, 27, 0.94);
+  color: #d7f39a;
+  font-size: 11px;
 }
 
 .context-dot {
@@ -102,10 +151,15 @@
   inset: 0;
   overflow: hidden;
   cursor: grab;
+  touch-action: none;
 }
 
 .canvas-stage:active {
   cursor: grabbing;
+}
+
+.canvas-stage.pose-mode {
+  cursor: crosshair;
 }
 
 .canvas-mount,
@@ -131,7 +185,6 @@
 
   .header-context {
     gap: 7px;
-    margin-left: auto;
     font-size: 9px;
   }
 
@@ -144,17 +197,43 @@
   .visualizer-header {
     top: 126px;
     min-height: 56px;
-    padding-left: 14px;
-    padding-right: 14px;
+    padding: 0 10px;
   }
 
   .header-title {
-    min-width: 0;
-    padding-left: 0;
+    display: none;
+  }
+
+  .header-tools {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 9px;
+  }
+
+  .go-pose-button {
+    min-width: 76px;
+    min-height: 32px;
+    padding: 0 7px;
+    font-size: 9px;
   }
 
   .header-context {
-    gap: 6px;
+    gap: 4px;
     font-size: 8px;
+  }
+
+  .header-coordinate {
+    display: block;
+    min-width: auto;
+    padding-left: 8px;
+  }
+
+  .header-coordinate strong {
+    font-size: 9px;
+  }
+
+  .goal-feedback {
+    top: 190px;
+    right: 10px;
   }
 }

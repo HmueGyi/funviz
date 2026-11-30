@@ -125,6 +125,7 @@
   font: inherit;
   font-size: 11px;
   text-align: left;
+  cursor: pointer;
 }
 
 .sketch-file.active {
@@ -142,6 +143,11 @@
   font-family: "Courier New", monospace;
   font-size: 8px;
   font-weight: 700;
+}
+
+.js-file-icon {
+  border-color: #6984a3;
+  color: #a9d2fa;
 }
 
 .board-picker {

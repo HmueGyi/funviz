@@ -17,7 +17,15 @@ import * as THREE from "three";
 function Visualizer() {
   const ros = useContext(RosContext);
   const { lidarData } = useContext(LidarContext);
-  const { cameraPosition, startDrag, updateDrag, endDrag, cameraRotation } = useContext(CameraContext);
+  const {
+    cameraPosition,
+    startDrag,
+    updateDrag,
+    endDrag,
+    cameraRotation,
+    cameraDistance,
+    setCameraDistance,
+  } = useContext(CameraContext);
 
   const mountRef = useRef();
   const cameraRef = useRef(null);
@@ -30,7 +38,18 @@ function Visualizer() {
   const { odomData } = useContext(OdomContext);
 
   const gridHelperRef = useRef(null);
-  const camHigh = 8;
+  const goalStartRef = useRef(null);
+  const goalMarkerRef = useRef(null);
+  const actionMessageHandlerRef = useRef(null);
+  const pinchDistanceRef = useRef(null);
+  const [goPoseMode, setGoPoseMode] = useState(false);
+  const [goalStatus, setGoalStatus] = useState("");
+
+  useEffect(() => () => {
+    if (actionMessageHandlerRef.current && ros?.socket) {
+      ros.socket.removeEventListener("message", actionMessageHandlerRef.current);
+    }
+  }, [ros]);
 
   // Map Visualization Effect
   useEffect(() => {
@@ -102,7 +121,7 @@ function Visualizer() {
     setSceneReady(true);
 
     const renderer = new THREE.WebGLRenderer();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(mountRef.current.clientWidth, mountRef.current.clientHeight);
     mountRef.current.appendChild(renderer.domElement);
 
     const gridHelper = new THREE.GridHelper(8, 8, 0x53615a, 0x39443f);
@@ -113,11 +132,15 @@ function Visualizer() {
     gridHelperRef.current = gridHelper;
 
     const handleResize = () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
+      const { clientWidth, clientHeight } = mountRef.current;
+      if (!clientWidth || !clientHeight) return;
+      camera.aspect = clientWidth / clientHeight;
       camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setSize(clientWidth, clientHeight);
     };
     window.addEventListener("resize", handleResize);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(mountRef.current);
 
     const lidarGeometry = new THREE.BufferGeometry();
     const lidarMaterial = new THREE.PointsMaterial({ color: 0xff0000, size: 0.05 });
@@ -147,6 +170,7 @@ function Visualizer() {
       renderer.dispose();
       mapMeshRef.current = null;
       sceneRef.current = null;
+      resizeObserver.disconnect();
       window.removeEventListener("resize", handleResize);
     };
   }, []);
@@ -165,7 +189,7 @@ function Visualizer() {
   useEffect(() => {
     const camera = cameraRef.current;
     if (camera) {
-      camera.position.set(cameraPosition.x, cameraPosition.y, camHigh);
+      camera.position.set(cameraPosition.x, cameraPosition.y, cameraDistance);
       camera.rotation.set(0, 0, 0);
     }
 
@@ -177,10 +201,196 @@ function Visualizer() {
         gridHelperRef.current.rotation.set(Math.PI / 2 , 0, 0);
       }
 
-      camera.position.set(position.x, position.y, camHigh);
+      camera.position.set(position.x, position.y, cameraDistance);
       camera.rotation.set(0, 0, 0);
     }
-  }, [cameraPosition, cameraRotation, odomData]);
+  }, [cameraPosition, cameraRotation, cameraDistance, odomData]);
+
+  const getWorldPoint = (event) => {
+    if (!cameraRef.current || !mountRef.current) return null;
+    const bounds = mountRef.current.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+      -((event.clientY - bounds.top) / bounds.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, cameraRef.current);
+    return raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
+  };
+
+  const updateGoalMarker = (start, end) => {
+    if (!sceneRef.current) return;
+    if (goalMarkerRef.current) {
+      sceneRef.current.remove(goalMarkerRef.current);
+      goalMarkerRef.current.traverse((object) => {
+        object.geometry?.dispose();
+        object.material?.dispose();
+      });
+    }
+    const direction = new THREE.Vector3(end.x - start.x, end.y - start.y, 0);
+    const length = Math.max(direction.length(), 0.02);
+    direction.normalize();
+    const marker = new THREE.ArrowHelper(
+      direction,
+      new THREE.Vector3(start.x, start.y, 0.22),
+      length,
+      0xc9ef74,
+      Math.min(0.35, length * 0.35),
+      Math.min(0.22, length * 0.22)
+    );
+    marker.renderOrder = 20;
+    sceneRef.current.add(marker);
+    goalMarkerRef.current = marker;
+  };
+
+  const handleCanvasMouseDown = (event) => {
+    if (!goPoseMode) {
+      startDrag(event);
+      return;
+    }
+    event.preventDefault();
+    goalStartRef.current = getWorldPoint(event);
+    if (goalStartRef.current) updateGoalMarker(goalStartRef.current, goalStartRef.current);
+  };
+
+  const handleCanvasMouseMove = (event) => {
+    if (goPoseMode && goalStartRef.current) {
+      const current = getWorldPoint(event);
+      if (current) updateGoalMarker(goalStartRef.current, current);
+      return;
+    }
+    updateDrag(event);
+  };
+
+  const handleCanvasMouseUp = (event) => {
+    if (!goPoseMode || !goalStartRef.current) {
+      endDrag();
+      return;
+    }
+
+    const start = goalStartRef.current;
+    const end = getWorldPoint(event);
+    goalStartRef.current = null;
+    if (!end) return;
+
+    if (!ros?.isConnected) {
+      setGoalStatus("ROS connection unavailable");
+      return;
+    }
+
+    const yaw = Math.atan2(end.y - start.y, end.x - start.x);
+    const socket = ros.socket;
+    if (!socket?.addEventListener) {
+      setGoalStatus("ROS connection does not support action goals");
+      return;
+    }
+
+    if (actionMessageHandlerRef.current) {
+      socket.removeEventListener("message", actionMessageHandlerRef.current);
+    }
+
+    const goalId = `funviz-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const actionName = "/navigate_to_pose";
+    const actionMessageHandler = (event) => {
+      if (typeof event.data !== "string") return;
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (message.id !== goalId || message.action !== actionName) return;
+
+      if (message.op === "action_feedback") {
+        setGoalStatus("Navigation in progress");
+      } else if (message.op === "action_result") {
+        socket.removeEventListener("message", actionMessageHandler);
+        actionMessageHandlerRef.current = null;
+        if (message.result && message.status === 4) {
+          setGoalStatus("Navigation succeeded");
+        } else if (message.result && message.status === 5) {
+          setGoalStatus("Navigation canceled");
+        } else {
+          setGoalStatus(`Navigation failed: ${message.values || "goal rejected"}`);
+        }
+        setGoPoseMode(false);
+      }
+    };
+
+    actionMessageHandlerRef.current = actionMessageHandler;
+    socket.addEventListener("message", actionMessageHandler);
+    setGoalStatus("Goal submitted; waiting for navigation feedback");
+    ros.callOnConnection({
+      op: "send_action_goal",
+      id: goalId,
+      action: actionName,
+      action_type: "nav2_msgs/action/NavigateToPose",
+      args: {
+        pose: {
+          header: { stamp: { sec: 0, nanosec: 0 }, frame_id: "map" },
+          pose: {
+            position: { x: start.x, y: start.y, z: 0 },
+            orientation: {
+              x: 0,
+              y: 0,
+              z: Math.sin(yaw / 2),
+              w: Math.cos(yaw / 2),
+            },
+          },
+        },
+        behavior_tree: "",
+      },
+      feedback: true,
+    });
+  };
+
+  const handleCanvasLeave = () => {
+    if (goalStartRef.current) {
+      goalStartRef.current = null;
+      if (goalMarkerRef.current && sceneRef.current) {
+        sceneRef.current.remove(goalMarkerRef.current);
+        goalMarkerRef.current.traverse((object) => {
+          object.geometry?.dispose();
+          object.material?.dispose();
+        });
+        goalMarkerRef.current = null;
+      }
+    }
+    endDrag();
+  };
+
+  const handleWheelZoom = (event) => {
+    setCameraDistance((distance) => THREE.MathUtils.clamp(
+      distance * Math.exp(event.deltaY * 0.001),
+      1.5,
+      50
+    ));
+  };
+
+  const handleTouchStart = (event) => {
+    if (event.touches.length === 2) {
+      endDrag();
+      pinchDistanceRef.current = Math.hypot(
+        event.touches[0].clientX - event.touches[1].clientX,
+        event.touches[0].clientY - event.touches[1].clientY
+      );
+    }
+  };
+
+  const handleTouchMove = (event) => {
+    if (event.touches.length !== 2 || !pinchDistanceRef.current) return;
+    const nextDistance = Math.hypot(
+      event.touches[0].clientX - event.touches[1].clientX,
+      event.touches[0].clientY - event.touches[1].clientY
+    );
+    const zoomFactor = pinchDistanceRef.current / Math.max(nextDistance, 1);
+    setCameraDistance((distance) => THREE.MathUtils.clamp(distance * zoomFactor, 1.5, 50));
+    pinchDistanceRef.current = nextDistance;
+  };
+
+  const handleTouchEnd = (event) => {
+    if (event.touches.length < 2) pinchDistanceRef.current = null;
+  };
 
   const handleJoystickMove = ({ linear, angular }) => {
     console.log(`Linear: ${linear}, Angular: ${angular}`);
@@ -198,26 +408,49 @@ function Visualizer() {
             <span className="header-kicker">LIVE SESSION</span>
             <h1>Robot Visualizer</h1>
           </div>
-          <div className="header-context">
-            <span className="context-dot" aria-hidden="true" />
-            <span>ROS 2</span>
-            <span className="context-divider" />
-            <span>{mapData ? "MAP RECEIVING" : "WAITING FOR MAP"}</span>
-          </div>
-          <div className="header-coordinate">
-            <span>VIEW</span>
-            <strong>XY / TOP</strong>
+          <div className="header-tools">
+            <button
+              type="button"
+              className={`go-pose-button${goPoseMode ? " active" : ""}`}
+              aria-pressed={goPoseMode}
+              onClick={() => {
+                setGoPoseMode((active) => {
+                  const nextMode = !active;
+                  setGoalStatus(nextMode ? "Drag on the map to set position and heading" : "Pose selection cancelled");
+                  return nextMode;
+                });
+              }}
+            >
+              <span className="go-pose-icon" aria-hidden="true">&#10148;</span>
+              {goPoseMode ? "Cancel pose" : "Go Pose"}
+            </button>
+            <div className="header-context">
+              <span className="context-dot" aria-hidden="true" />
+              <span>ROS 2</span>
+              <span className="context-divider" />
+              <span>{mapData ? "MAP RECEIVING" : "WAITING FOR MAP"}</span>
+            </div>
+            <div className="header-coordinate">
+              <span>VIEW</span>
+              <strong>XY / TOP</strong>
+            </div>
           </div>
         </header>
         <div
-          className="canvas-stage"
-          onMouseDown={startDrag}
-          onMouseMove={updateDrag}
-          onMouseUp={endDrag}
-          onMouseLeave={endDrag}
+          className={`canvas-stage${goPoseMode ? " pose-mode" : ""}`}
+          data-camera-distance={cameraDistance}
+          onMouseDown={handleCanvasMouseDown}
+          onMouseMove={handleCanvasMouseMove}
+          onMouseUp={handleCanvasMouseUp}
+          onMouseLeave={handleCanvasLeave}
+          onWheel={handleWheelZoom}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
         >
           <div className="canvas-mount" ref={mountRef} />
         </div>
+        {goalStatus && <div className="goal-feedback" role="status">{goalStatus}</div>}
         <NavPanel ros={ros} />
         <VirtualJoystick onMove={handleJoystickMove} onEnd={handleJoystickEnd} />
       </div>
