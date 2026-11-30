@@ -1,0 +1,390 @@
+.programming-shell {
+  --editor-bg: #171d1e;
+  --editor-panel: #202728;
+  --editor-line: #364140;
+  --editor-text: #e2e9df;
+  --editor-muted: #93a099;
+  --editor-accent: #c9ef74;
+  width: 100%;
+  height: 100%;
+  min-width: 320px;
+  overflow: hidden;
+  background: var(--editor-bg);
+  color: var(--editor-text);
+  font-family: "Avenir Next", Avenir, "Trebuchet MS", sans-serif;
+}
+
+.programming-topbar {
+  display: grid;
+  grid-template-columns: 220px 1fr auto;
+  align-items: center;
+  min-height: 76px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--editor-line);
+  background: #151a1b;
+}
+
+.back-to-visualizer {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  width: fit-content;
+  color: #b6c1ba;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.back-to-visualizer:hover {
+  color: var(--editor-accent);
+}
+
+.back-to-visualizer span {
+  font-size: 18px;
+}
+
+.programming-title > span {
+  color: var(--editor-muted);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+}
+
+.programming-title h1 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.save-indicator {
+  margin-right: 8px;
+  color: var(--editor-muted);
+  font-size: 10px;
+}
+
+.editor-button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #495653;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--editor-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+
+.editor-button:hover {
+  border-color: var(--editor-accent);
+}
+
+.editor-button.primary {
+  border-color: var(--editor-accent);
+  background: var(--editor-accent);
+  color: #1d2716;
+  font-weight: 700;
+}
+
+.programming-workspace {
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  height: calc(100% - 76px);
+}
+
+.sketch-sidebar {
+  position: relative;
+  padding: 22px 12px;
+  border-right: 1px solid var(--editor-line);
+  background: #1a2021;
+}
+
+.sketch-sidebar-heading {
+  padding: 0 9px 13px;
+  color: var(--editor-muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.sketch-file {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 35px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #bbc5be;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+}
+
+.sketch-file.active {
+  background: #29312d;
+  color: #edf3e8;
+}
+
+.ino-file-icon {
+  display: inline-grid;
+  width: 25px;
+  height: 19px;
+  place-items: center;
+  border: 1px solid #76894c;
+  color: var(--editor-accent);
+  font-family: "Courier New", monospace;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.board-picker {
+  display: grid;
+  gap: 8px;
+  margin: 26px 8px 0;
+}
+
+.board-picker label {
+  color: var(--editor-muted);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.board-picker select {
+  width: 100%;
+  min-height: 35px;
+  padding: 0 8px;
+  border: 1px solid #414c49;
+  border-radius: 2px;
+  background: #202728;
+  color: var(--editor-text);
+  font: inherit;
+  font-size: 11px;
+}
+
+.sidebar-session-status {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 13px;
+  border-top: 1px solid var(--editor-line);
+  color: var(--editor-muted);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.session-status-dot,
+.editor-statusbar i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--editor-accent);
+}
+
+.sketch-editor {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  background: var(--editor-bg);
+}
+
+.editor-tabbar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  min-height: 42px;
+  border-bottom: 1px solid var(--editor-line);
+  background: #1c2324;
+}
+
+.active-editor-tab {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 180px;
+  padding: 0 14px;
+  border-top: 2px solid var(--editor-accent);
+  background: var(--editor-bg);
+  font-size: 10px;
+}
+
+.editor-language {
+  align-self: center;
+  padding-right: 16px;
+  color: var(--editor-muted);
+  font-family: "Courier New", monospace;
+  font-size: 10px;
+}
+
+.editor-body {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 17px 0;
+}
+
+.line-numbers {
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+  color: #66736c;
+  font-family: "Courier New", monospace;
+  font-size: 12px;
+  line-height: 22px;
+  text-align: right;
+  user-select: none;
+}
+
+.line-numbers span {
+  min-height: 22px;
+  padding-right: 13px;
+}
+
+.sketch-code {
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: auto;
+  padding: 0 24px 0 4px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #dce8d7;
+  caret-color: var(--editor-accent);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 22px;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.editor-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 25px;
+  padding: 0 12px;
+  background: #596c38;
+  color: #f0f5e4;
+  font-size: 9px;
+}
+
+.editor-statusbar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.editor-statusbar b {
+  opacity: 0.65;
+}
+
+@media (max-width: 700px) {
+  .programming-topbar {
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .back-to-visualizer {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .programming-title {
+    grid-column: 1;
+    grid-row: 2;
+    padding-bottom: 8px;
+  }
+
+  .programming-topbar {
+    min-height: 104px;
+  }
+
+  .editor-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .save-indicator {
+    width: 100%;
+    margin: 0;
+    text-align: right;
+  }
+
+  .programming-workspace {
+    grid-template-columns: 160px minmax(0, 1fr);
+    height: calc(100% - 104px);
+  }
+
+  .sketch-sidebar {
+    padding: 16px 8px;
+  }
+
+  .sketch-file {
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 480px) {
+  .programming-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .programming-title h1 {
+    font-size: 14px;
+  }
+
+  .editor-button {
+    min-height: 31px;
+    padding: 0 7px;
+    font-size: 9px;
+  }
+
+  .programming-workspace {
+    grid-template-columns: 118px minmax(0, 1fr);
+  }
+
+  .sketch-sidebar-heading,
+  .board-picker {
+    margin-right: 3px;
+    margin-left: 3px;
+  }
+
+  .sketch-file {
+    gap: 5px;
+    padding: 0 4px;
+    font-size: 8px;
+  }
+
+  .ino-file-icon {
+    width: 20px;
+    flex: none;
+  }
+
+  .board-picker select {
+    padding: 0 3px;
+    font-size: 9px;
+  }
+
+  .sketch-code {
+    padding-right: 8px;
+    font-size: 10px;
+  }
+}

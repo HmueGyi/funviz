@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import ROSLIB from "roslib";
 import { RosContext } from "./RosContext"; // Ensure RosContext is correctly imported
+import { TopicsContext } from "./TopicsContext";
 
 export const MapContext = createContext(); // Create and export the context
 
 export const MapProvider = ({ children }) => {
   const ros = useContext(RosContext); // Get the ROS connection from RosContext
+  const { topics } = useContext(TopicsContext);
   const [mapData, setMapData] = useState(null);
 
   useEffect(() => {
@@ -13,7 +15,7 @@ export const MapProvider = ({ children }) => {
 
     const mapTopic = new ROSLIB.Topic({
       ros,
-      name: "/map",
+      name: topics.map,
       messageType: "nav_msgs/msg/OccupancyGrid",
     });
 
@@ -26,7 +28,7 @@ export const MapProvider = ({ children }) => {
     return () => {
       mapTopic.unsubscribe();
     };
-  }, [ros]);
+  }, [ros, topics.map]);
 
   // Use another useEffect to monitor mapData changes
   useEffect(() => {

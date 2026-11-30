@@ -1,11 +1,13 @@
-import React, { createContext, useEffect, useRef, useCallback } from "react";
+import React, { createContext, useEffect, useRef, useCallback, useContext } from "react";
 import ROSLIB from "roslib";
 import * as THREE from "three";
+import { TopicsContext } from "./TopicsContext";
 
 export const TFContext = createContext();
 
 export const TFProvider = ({ ros, sceneRef, children }) => {
   const tfGroupsRef = useRef({});
+  const { topics } = useContext(TopicsContext);
 
   useEffect(() => {
     if (!ros) return;
@@ -13,7 +15,7 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
     // Dynamic transform listener
     const tfListener = new ROSLIB.Topic({
       ros,
-      name: "/tf",
+      name: topics.tf,
       messageType: "tf2_msgs/TFMessage",
     });
 
@@ -48,7 +50,7 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
     // Static transform listener
     const tfStaticListener = new ROSLIB.Topic({
       ros,
-      name: "/tf_static",
+      name: topics.tfStatic,
       messageType: "tf2_msgs/TFMessage",
     });
 
@@ -84,7 +86,7 @@ export const TFProvider = ({ ros, sceneRef, children }) => {
       tfListener.unsubscribe();
       tfStaticListener.unsubscribe();
     };
-  }, [ros]);
+  }, [ros, sceneRef, topics.tf, topics.tfStatic]);
 
   // Function to get specific TF frame data
   const getTFFrameData = useCallback(

@@ -1,20 +1,21 @@
 import React from "react";
 import ReactDOM from 'react-dom/client';
 import App from "./App";
+import "./index.css";
 import { RosProvider } from "./context/RosContext";
 import { LidarProvider } from "./context/LidarContext";
 import { CameraProvider } from "./context/CameraContext";
-import { TFProvider , TFContext } from "./context/TFContext";
 import { MapProvider } from './context/MapContext';
 import { OdomProvider } from "./context/OdomContext";
+import { TopicsProvider } from "./context/TopicsContext";
 
 import { BrowserRouter } from "react-router-dom"; //navpanel
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   <RosProvider>
+    <TopicsProvider>
     <BrowserRouter>
-    <TFProvider>
       <LidarProvider>
       <CameraProvider>
         <MapProvider>
@@ -27,7 +28,7 @@ root.render(
       </MapProvider>
       </CameraProvider>
       </LidarProvider>
-      </TFProvider>
     </BrowserRouter>
+    </TopicsProvider>
   </RosProvider>
 );

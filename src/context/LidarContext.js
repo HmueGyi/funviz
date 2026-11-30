@@ -1,11 +1,13 @@
 import React, { createContext, useEffect, useState, useContext } from "react";
 import ROSLIB from "roslib";
 import { RosContext } from "./RosContext";
+import { TopicsContext } from "./TopicsContext";
 
 export const LidarContext = createContext();
 
 export const LidarProvider = ({ children }) => {
   const ros = useContext(RosContext);
+  const { topics } = useContext(TopicsContext);
   const [lidarData, setLidarData] = useState([]);
 
   useEffect(() => {
@@ -13,7 +15,7 @@ export const LidarProvider = ({ children }) => {
 
     const lidarTopic = new ROSLIB.Topic({
       ros,
-      name: "/scan", // Replace with your LIDAR topic name
+      name: topics.scan,
       messageType: "sensor_msgs/msg/LaserScan",
     });
 
@@ -39,7 +41,7 @@ export const LidarProvider = ({ children }) => {
     return () => {
       lidarTopic.unsubscribe();
     };
-  }, [ros]);
+  }, [ros, topics.scan]);
 
   return (
     <LidarContext.Provider value={{ lidarData }}>

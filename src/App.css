@@ -1,51 +1,160 @@
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  height: 100%;
+#root {
   width: 100%;
+  height: 100%;
 }
 
 .App {
-  text-align: center;
+  min-width: 320px;
+  width: 100%;
+  height: 100%;
 }
 
-.App-logo {
-  height: 40vmin;
-  pointer-events: none;
+.visualizer-shell {
+  --surface: #151a1b;
+  --surface-raised: #202728;
+  --line: #394344;
+  --muted: #9aa5a0;
+  --text: #e8eee8;
+  --accent: #c9ef74;
+  position: relative;
+  overflow: hidden;
+  color: var(--text);
+  background: #202728;
+  font-family: "Avenir Next", Avenir, "Trebuchet MS", sans-serif;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .App-logo {
-    animation: App-logo-spin infinite 20s linear;
-  }
-}
-
-.App-header {
-  background-color: #282c34;
-  min-height: 100vh;
+.visualizer-header {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto 0;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
+  min-height: 72px;
+  padding: 0 26px 0 292px;
+  border-bottom: 1px solid rgba(202, 221, 207, 0.16);
+  background: rgba(21, 26, 27, 0.94);
 }
 
-.App-link {
-  color: #61dafb;
+.header-title {
+  min-width: 220px;
 }
 
-@keyframes App-logo-spin {
-  from {
-    transform: rotate(0deg);
+.header-kicker,
+.header-coordinate > span,
+.footer-label {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.12em;
+}
+
+.header-title h1 {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.header-context {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto;
+  color: #b7c1bb;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+}
+
+.context-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(201, 239, 116, 0.45);
+}
+
+.context-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--line);
+}
+
+.header-coordinate {
+  min-width: 86px;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.header-coordinate strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.canvas-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.canvas-stage:active {
+  cursor: grabbing;
+}
+
+.canvas-mount,
+.canvas-mount canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 700px) {
+  .visualizer-header {
+    min-height: 62px;
+    padding: 0 14px 0 220px;
   }
-  to {
-    transform: rotate(360deg);
+
+  .header-title {
+    min-width: 0;
+  }
+
+  .header-title h1 {
+    font-size: 14px;
+  }
+
+  .header-context {
+    gap: 7px;
+    margin-left: auto;
+    font-size: 9px;
+  }
+
+  .header-coordinate {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .visualizer-header {
+    top: 126px;
+    min-height: 56px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .header-title {
+    min-width: 0;
+    padding-left: 0;
+  }
+
+  .header-context {
+    gap: 6px;
+    font-size: 8px;
   }
 }

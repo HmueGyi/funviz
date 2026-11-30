@@ -1,72 +1,161 @@
 // src/components/NavPanel.js
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import ROSLIB from "roslib";
+import { TopicsContext } from "../context/TopicsContext";
 import "./NavPanel.css";
 
-const NavPanel = () => {
-  const [ros, setRos] = useState(null);
+const modes = ["Navigation", "Mapping", "Remapping"];
+const topicFields = [
+  ["map", "Map", "nav_msgs/msg/OccupancyGrid"],
+  ["scan", "Laser scan", "sensor_msgs/msg/LaserScan"],
+  ["odometry", "Odometry", "nav_msgs/msg/Odometry"],
+  ["tf", "TF", "tf2_msgs/TFMessage"],
+  ["tfStatic", "TF static", "tf2_msgs/TFMessage"],
+];
+
+const NavPanel = ({ ros }) => {
+  const { topics, setTopics } = useContext(TopicsContext);
+  const [connectionState, setConnectionState] = useState("connecting");
+  const [activeMode, setActiveMode] = useState(null);
+  const [feedback, setFeedback] = useState("Select an operating mode");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [topicDraft, setTopicDraft] = useState(topics);
+
+  useEffect(() => setTopicDraft(topics), [topics]);
 
   useEffect(() => {
-    // Connect to the ROS WebSocket server
-    const rosConnection = new ROSLIB.Ros({
-      url: "ws://localhost:9090", // Update with your ROS WebSocket URL
-    });
-
-    rosConnection.on("connection", () => {
-      console.log("Connected to ROS!");
-    });
-
-    rosConnection.on("error", (error) => {
-      console.error("Error connecting to ROS:", error);
-    });
-
-    rosConnection.on("close", () => {
-      console.log("Disconnected from ROS!");
-    });
-
-    setRos(rosConnection);
-
-    // Cleanup on component unmount
-    return () => rosConnection.close();
-  }, []);
-
-  const handleClick = (buttonName) => {
     if (!ros) {
-      alert("Not connected to ROS!");
+      setConnectionState("connecting");
+      return undefined;
+    }
+
+    const handleConnection = () => setConnectionState("connected");
+    const handleError = () => setConnectionState("error");
+    const handleClose = () => setConnectionState("disconnected");
+
+    ros.on("connection", handleConnection);
+    ros.on("error", handleError);
+    ros.on("close", handleClose);
+
+    if (ros.isConnected) handleConnection();
+
+    return () => {
+      ros.off("connection", handleConnection);
+      ros.off("error", handleError);
+      ros.off("close", handleClose);
+    };
+  }, [ros]);
+
+  const handleModeSelect = (mode) => {
+    if (!ros?.isConnected) {
+      setFeedback("ROS connection unavailable");
       return;
     }
 
-    // Create a topic object
     const topic = new ROSLIB.Topic({
-      ros: ros,
+      ros,
       name: "/change_mode",
-      messageType: "std_msgs/String",
+      messageType: "std_msgs/msg/String",
     });
 
-    // Publish a message
-    const message = new ROSLIB.Message({
-      data: buttonName,
-    });
+    topic.publish(new ROSLIB.Message({ data: mode }));
+    setActiveMode(mode);
+    setFeedback(`${mode} requested`);
+  };
 
-    topic.publish(message);
-
-    alert(`${buttonName} command published!`);
+  const handleTopicSave = (event) => {
+    event.preventDefault();
+    const normalized = Object.fromEntries(
+      Object.entries(topicDraft).map(([key, value]) => {
+        const name = value.trim();
+        return [key, name.startsWith("/") ? name : `/${name}`];
+      })
+    );
+    setTopics(normalized);
+    setFeedback("Topic subscriptions updated");
   };
 
   return (
-    <nav className="nav-panel">
-      <ul>
-        <li>
-          <button onClick={() => handleClick("Navigation")}>Navigation</button>
-        </li>
-        <li>
-          <button onClick={() => handleClick("Mapping")}>Mapping</button>
-        </li>
-        <li>
-          <button onClick={() => handleClick("Remapping")}>Remapping</button>
-        </li>
-      </ul>
-    </nav>
+    <aside className="nav-panel" aria-label="Visualizer tools">
+      <div className="panel-brand">
+        <span className="brand-mark" aria-hidden="true">FV</span>
+        <div>
+          <strong>FUNVIZ</strong>
+          <span>ROBOT OPERATIONS</span>
+        </div>
+      </div>
+
+      <div className="panel-section">
+        <div className="section-heading">
+          <span>MODE</span>
+          <span className={`connection-indicator ${connectionState}`}>
+            <i aria-hidden="true" />
+            {connectionState === "connected" ? "ONLINE" : connectionState.toUpperCase()}
+          </span>
+        </div>
+        <nav className="mode-list" aria-label="Operating mode">
+          {modes.map((mode, index) => (
+            <button
+              key={mode}
+              className={`mode-button${activeMode === mode ? " active" : ""}`}
+              type="button"
+              aria-pressed={activeMode === mode}
+              onClick={() => handleModeSelect(mode)}
+            >
+              <span className="mode-index">0{index + 1}</span>
+              <span>{mode}</span>
+              <span className="mode-arrow" aria-hidden="true">&#8599;</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      <div className="panel-tools">
+        <Link className="tool-link programming-link" to="/programming">
+          <span className="tool-link-icon" aria-hidden="true">{`</>`}</span>
+          <span>Programming session</span>
+          <span className="tool-link-arrow" aria-hidden="true">&#8599;</span>
+        </Link>
+        <button
+          className="tool-link advanced-toggle"
+          type="button"
+          aria-expanded={advancedOpen}
+          onClick={() => setAdvancedOpen((open) => !open)}
+        >
+          <span className="tool-link-icon advanced-icon" aria-hidden="true">&#9881;</span>
+          <span>Advanced</span>
+          <span className="tool-link-arrow" aria-hidden="true">{advancedOpen ? "−" : "+"}</span>
+        </button>
+        {advancedOpen && (
+          <form className="topic-editor" onSubmit={handleTopicSave}>
+            <div className="topic-editor-heading">
+              <span>ROS TOPICS</span>
+              <span>EDIT SUBSCRIPTIONS</span>
+            </div>
+            {topicFields.map(([key, label, type]) => (
+              <label className="topic-field" key={key}>
+                <span>{label}<small>{type}</small></span>
+                <input
+                  aria-label={`${label} topic`}
+                  value={topicDraft[key] || ""}
+                  onChange={(event) => setTopicDraft((current) => ({
+                    ...current,
+                    [key]: event.target.value,
+                  }))}
+                />
+              </label>
+            ))}
+            <button className="topic-apply" type="submit">Apply topics</button>
+          </form>
+        )}
+      </div>
+
+      <div className="panel-footer" role="status" aria-live="polite">
+        <span className="footer-label">COMMAND</span>
+        <span>{feedback}</span>
+      </div>
+    </aside>
   );
 };
 
