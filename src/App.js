@@ -92,7 +92,7 @@ function Visualizer() {
     }
   });
   const [submittedPath, setSubmittedPath] = useState(null);
-  const [pathLoopCount, setPathLoopCount] = useState("0");
+  const [pathLoopCount, setPathLoopCount] = useState("1");
   const [infinitePathLoops, setInfinitePathLoops] = useState(false);
   const [activePathGoal, setActivePathGoal] = useState(null);
   const [pathCancelRequested, setPathCancelRequested] = useState(false);
@@ -841,8 +841,8 @@ function Visualizer() {
     if (!ros?.isConnected) { setGoalStatus("ROS connection unavailable"); return; }
     if (!ros.socket?.addEventListener) { setGoalStatus("ROS connection does not support action goals"); return; }
     const loopCount = Number(pathLoopCount);
-    if (!infinitePathLoops && (pathLoopCount.trim() === "" || !Number.isInteger(loopCount) || loopCount < 0 || loopCount > 4294967295)) {
-      setGoalStatus("Loop count must be an integer from 0 to 4294967295");
+    if (!infinitePathLoops && (pathLoopCount.trim() === "" || !Number.isInteger(loopCount) || loopCount < 1 || loopCount > 4294967295)) {
+      setGoalStatus("Loop count must be an integer from 1 to 4294967295");
       return;
     }
     const poses = pathPoints.map((point, index) => {
@@ -892,7 +892,7 @@ function Visualizer() {
       id: goalId,
       action: actionName,
       action_type: "nav2_msgs/action/FollowWaypoints",
-      args: { poses, number_of_loops: infinitePathLoops ? 4294967295 : loopCount },
+      args: { poses, number_of_loops: infinitePathLoops ? 4294967295 : loopCount - 1 },
       feedback: true,
     });
     setGoalStatus(infinitePathLoops ? "Infinite path patrol started" : `Path with ${poses.length} waypoints submitted`);
@@ -1097,13 +1097,13 @@ function Visualizer() {
                     <>
                       <label className="path-loop-field">
                         <span>Loop count</span>
-                        <input type="number" min="0" max="4294967295" step="1" value={pathLoopCount} disabled={infinitePathLoops} onChange={(event) => setPathLoopCount(event.target.value)} aria-label="Path loop count" />
+                        <input type="number" min="1" max="4294967295" step="1" value={pathLoopCount} disabled={infinitePathLoops} onChange={(event) => setPathLoopCount(event.target.value)} aria-label="Path loop count" />
                       </label>
                       <label className="path-infinite-field">
                         <input type="checkbox" checked={infinitePathLoops} onChange={(event) => setInfinitePathLoops(event.target.checked)} />
                         <span>Infinite (until stopped)</span>
                       </label>
-                      <small className="path-loop-help">0 = one trip; each extra loop repeats the full path.</small>
+                      <small className="path-loop-help">1 = one trip; each extra loop repeats the full path.</small>
                     </>
                   )}
                   {activePathGoal ? (

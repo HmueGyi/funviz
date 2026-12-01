@@ -70,7 +70,7 @@ URL ထဲက `192.168.1.20` ကို သင့် rosbridge server ၏ host �
 
 `Go Pose` ဖြင့် `/navigate_to_pose` သို့ goal ပို့နိုင်ပြီး `Initial Pose` ဖြင့် map ပေါ် drag လုပ်ကာ သတ်မှတ်ထားသော initial pose topic သို့ pose ပို့နိုင်သည်။ `Draw Path` တွင် map ပေါ် waypoint များနှိပ်ထည့်ပြီး `Send Path` ကိုနှိပ်ပါက `/follow_waypoints` action သို့ပို့သည်။
 
-`Send Path` options တွင် loop count သတ်မှတ်နိုင်သည်။ `0` သည် path တစ်ကြိမ်သွားခြင်းဖြစ်ပြီး `Infinite` ကိုရွေးပါက အဆုံးမရှိ patrol လုပ်ရန် ရည်ရွယ်ထားသည်။ လုပ်ဆောင်နေစဉ် `Stop Path` ကိုနှိပ်၍ action ကို cancel လုပ်နိုင်သည်။
+`Send Path` options တွင် loop count သတ်မှတ်နိုင်သည်။ `1` သည် path တစ်ကြိမ်သွားခြင်းဖြစ်ပြီး `Infinite` ကိုရွေးပါက အဆုံးမရှိ patrol လုပ်ရန် ရည်ရွယ်ထားသည်။ လုပ်ဆောင်နေစဉ် `Stop Path` ကိုနှိပ်၍ action ကို cancel လုပ်နိုင်သည်။
 
 `Navigation path` topic မှ `nav_msgs/msg/Path` လက်ခံရရှိပါက လက်ရှိ ROS path ကို map ပေါ်တွင် cyan line ဖြင့် ပြသည်။ ပုံမှန် topic သည် `/plan` ဖြစ်ပြီး Advanced ထဲတွင် topic အမည်ကို ပြောင်းနိုင်သည်။
 
