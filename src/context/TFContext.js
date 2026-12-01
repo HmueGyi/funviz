@@ -5,10 +5,11 @@ import { TopicsContext } from "./TopicsContext";
 
 export const TFContext = createContext({ frameIds: [] });
 
-export const TFProvider = ({ ros, sceneRef, fixedFrame, transformPose, transformRevision, children }) => {
+export const TFProvider = ({ ros, sceneRef, fixedFrame, transformPose, transformRevision, showTfFrames = false, children }) => {
   const tfGroupsRef = useRef({});
   const knownFrameIdsRef = useRef(new Set());
   const rawTransformsRef = useRef(new Map());
+  const showTfFramesRef = useRef(showTfFrames);
   const [frameIds, setFrameIds] = React.useState([]);
   const { topics } = useContext(TopicsContext);
 
@@ -76,6 +77,7 @@ export const TFProvider = ({ ros, sceneRef, fixedFrame, transformPose, transform
         // Manage TF groups in the scene
         if (!tfGroupsRef.current[child_frame_id]) {
           const group = new THREE.Group();
+          group.visible = showTfFramesRef.current;
           tfGroupsRef.current[child_frame_id] = group;
 
           // Add AxesHelper for visualizing the orientation
@@ -107,6 +109,7 @@ export const TFProvider = ({ ros, sceneRef, fixedFrame, transformPose, transform
         // Manage TF groups in the scene
         if (!tfGroupsRef.current[child_frame_id]) {
           const group = new THREE.Group();
+          group.visible = showTfFramesRef.current;
           tfGroupsRef.current[child_frame_id] = group;
 
           // Add AxesHelper for visualizing the orientation
@@ -127,6 +130,13 @@ export const TFProvider = ({ ros, sceneRef, fixedFrame, transformPose, transform
       tfStaticListener.unsubscribe();
     };
   }, [ros, sceneRef, topics.tf, topics.tfStatic, applyFrameTransform]);
+
+  useEffect(() => {
+    showTfFramesRef.current = showTfFrames;
+    Object.values(tfGroupsRef.current).forEach((group) => {
+      group.visible = showTfFrames;
+    });
+  }, [showTfFrames]);
 
   // Function to get specific TF frame data
   const getTFFrameData = useCallback(

@@ -15,6 +15,8 @@ import ProgrammingSession from "./pages/ProgrammingSession";
 
 import * as THREE from "three";
 import ROSLIB from "roslib";
+import robotIconUrl from "./icons/robot.svg";
+import initialPoseIconUrl from "./icons/init_pose.svg";
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
 
@@ -41,6 +43,7 @@ function Visualizer() {
   const lidarPointsRef = useRef([]);
   const [sceneReady, setSceneReady] = useState(false);
   const [rosConnected, setRosConnected] = useState(Boolean(ros?.isConnected));
+  const [showTfFrames, setShowTfFrames] = useState(false);
 
   const { mapData } = useContext(MapContext);
   const mapMeshRef = useRef(null);
@@ -53,6 +56,8 @@ function Visualizer() {
 
   const goalStartRef = useRef(null);
   const goalMarkerRef = useRef(null);
+  const robotMarkerRef = useRef(null);
+  const robotPoseRef = useRef(null);
   const poseMarkerTargetRef = useRef(null);
   const actionMessageHandlerRef = useRef(null);
   const pinchDistanceRef = useRef(null);
@@ -115,6 +120,46 @@ function Visualizer() {
       });
     };
   }, [pathPoints, sceneReady]);
+
+  useEffect(() => {
+    if (!sceneReady || !sceneRef.current) return undefined;
+    const loader = new THREE.TextureLoader();
+    loader.load(robotIconUrl, (texture) => {
+      const marker = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.55, 0.55),
+        new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+      );
+      marker.position.z = 0.18;
+      marker.renderOrder = 15;
+      robotMarkerRef.current = marker;
+      sceneRef.current?.add(marker);
+      if (robotPoseRef.current) {
+        marker.position.set(robotPoseRef.current.position.x, robotPoseRef.current.position.y, 0.18);
+        marker.rotation.z = robotPoseRef.current.yaw - Math.PI / 2;
+      }
+    });
+    return () => {
+      if (robotMarkerRef.current) {
+        sceneRef.current?.remove(robotMarkerRef.current);
+        robotMarkerRef.current.geometry.dispose();
+        robotMarkerRef.current.material.map?.dispose();
+        robotMarkerRef.current.material.dispose();
+        robotMarkerRef.current = null;
+      }
+    };
+  }, [sceneReady]);
+
+  useEffect(() => {
+    if (!odomData?.position || !odomData?.orientation) return;
+    const { x, y, z, w } = odomData.orientation;
+    const yaw = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+    robotPoseRef.current = { position: odomData.position, yaw };
+    if (robotMarkerRef.current) {
+      robotMarkerRef.current.position.set(odomData.position.x, odomData.position.y, 0.18);
+      // The SVG points up (+Y), while ROS yaw zero points along +X.
+      robotMarkerRef.current.rotation.z = yaw - Math.PI / 2;
+    }
+  }, [odomData]);
 
   useEffect(() => {
     if (!ros) {
@@ -659,6 +704,7 @@ function Visualizer() {
       fixedFrame={actionFrame}
       transformPose={transformPose}
       transformRevision={transformRevision}
+      showTfFrames={showTfFrames}
     >
       <div className="App visualizer-shell">
         <header className="visualizer-header">
@@ -667,7 +713,7 @@ function Visualizer() {
             <h1>Robot Visualizer</h1>
           </div>
           <div className="header-tools">
-            <button type="button" className={`go-pose-button${initialPoseMode ? " active" : ""}`} aria-pressed={initialPoseMode} onClick={() => { setInitialPoseMode((active) => !active); setGoPoseMode(false); setPathMode(false); setGoalStatus("Drag on the map to set initial position and heading"); }}><img className="pose-tool-icon" src={require("./icons/goal_position.svg").default} alt="" aria-hidden="true" />{initialPoseMode ? "Cancel start" : "Initial Pose"}</button>
+            <button type="button" className={`go-pose-button${initialPoseMode ? " active" : ""}`} aria-pressed={initialPoseMode} onClick={() => { setInitialPoseMode((active) => !active); setGoPoseMode(false); setPathMode(false); setGoalStatus("Drag on the map to set initial position and heading"); }}><img className="pose-tool-icon" src={initialPoseIconUrl} alt="" aria-hidden="true" />{initialPoseMode ? "Cancel start" : "Initial Pose"}</button>
             <button type="button" className={`go-pose-button${pathMode ? " active" : ""}`} aria-pressed={pathMode} onClick={() => { setPathMode((active) => !active); setGoPoseMode(false); setInitialPoseMode(false); setPathPoints([]); setGoalStatus("Click map locations to add path waypoints"); }}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />{pathMode ? "Finish path" : "Draw Path"}</button>
             {pathPoints.length > 0 && <button type="button" className="go-pose-button" onClick={submitPath}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />Send Path ({pathPoints.length})</button>}
             <button
@@ -685,7 +731,7 @@ function Visualizer() {
                 });
               }}
             >
-              <img className="pose-tool-icon" src={require("./icons/robot.svg").default} alt="" aria-hidden="true" />
+              <span className="go-pose-icon" aria-hidden="true">&#10148;</span>
               {goPoseMode ? "Cancel pose" : "Go Pose"}
             </button>
             <div className={`header-context ${rosConnected ? "connected" : "disconnected"}`}>
@@ -725,6 +771,8 @@ function Visualizer() {
           setFixedFrame={setFixedFrame}
           mapData={mapData}
           odomData={odomData}
+          showTfFrames={showTfFrames}
+          setShowTfFrames={setShowTfFrames}
         />
         <VirtualJoystick
           ros={ros}

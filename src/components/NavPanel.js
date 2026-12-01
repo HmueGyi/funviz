@@ -24,7 +24,7 @@ const normalizeMessageType = (type) => {
   return parts.length === 2 ? `${parts[0]}/msg/${parts[1]}` : parts.join("/");
 };
 
-const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
+const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData, showTfFrames, setShowTfFrames }) => {
   const { topics, setTopics, setAvailableFrames } = useContext(TopicsContext);
   const { frameIds = [] } = useContext(TFContext);
   const [connectionState, setConnectionState] = useState("connecting");
@@ -88,13 +88,9 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
       setAvailableTopics(discoveredTopics);
       setTopicDiscoveryState(`${discoveredTopics.length} topics found`);
     }, (error) => {
-      setTopicDiscoveryState(`Topic discovery failed: ${error}`);
+      setTopicDiscoveryState(`Topic discovery unavailable (requires rosapi): ${error}`);
     });
   }, [ros]);
-
-  useEffect(() => {
-    if (ros?.isConnected) refreshTopics();
-  }, [ros, connectionState, refreshTopics]);
 
   const handleModeSelect = (mode) => {
     if (!ros?.isConnected) {
@@ -173,11 +169,16 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
           onClick={() => setAdvancedOpen((open) => !open)}
         >
           <img className="tool-icon monochrome-icon" src={require("../icons/advanced.svg").default} alt="" aria-hidden="true" />
-          <span>Advanced</span>
+          <span>RMW (robot middleware)</span>
           <span className="tool-link-arrow" aria-hidden="true">{advancedOpen ? "−" : "+"}</span>
         </button>
         {advancedOpen && (
           <form className="topic-editor" onSubmit={handleTopicSave}>
+            <button className={`tf-panel-toggle${showTfFrames ? " active" : ""}`} type="button" aria-pressed={showTfFrames} onClick={() => setShowTfFrames((visible) => !visible)}>
+              <img src={require("../icons/tf.svg").default} alt="" aria-hidden="true" />
+              <span>View TF</span>
+              <span className="tf-toggle-state">{showTfFrames ? "On" : "Off"}</span>
+            </button>
             <div className="topic-editor-heading">
               <span>ADVANCED SETTINGS</span>
               <span>ROS FRAME AND TOPICS</span>
