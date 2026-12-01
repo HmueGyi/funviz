@@ -46,6 +46,7 @@ URL ထဲက `192.168.1.20` ကို သင့် rosbridge server ၏ host �
 - ROS 2 map၊ LiDAR point cloud၊ odometry နှင့် TF frame များကို visualizer ထဲတွင် ပြသသည်။
 - Mouse ဖြင့် drag လုပ်၍ မြင်ကွင်းကို လှည့်နိုင်ပြီး scroll လုပ်၍ zoom ပြုလုပ်နိုင်သည်။ Touchscreen တွင် လက်တစ်ချောင်းဖြင့် လှည့်ခြင်း၊ လက်နှစ်ချောင်းဖြင့် zoom နှင့် လက်သုံးချောင်းဖြင့် pan ပြုလုပ်နိုင်သည်။
 - `Go Pose` ကို ရွေးပြီး map ပေါ်တွင် drag လုပ်ကာ နေရာနှင့် ဦးတည်ရာ သတ်မှတ်၍ `/navigate_to_pose` action သို့ပို့နိုင်သည်။ Nav2 နှင့် rosbridge action support လိုအပ်သည်။
+- `Create Point` ဖြင့် map ပေါ်တွင် အမည်ပေးထားသော position များ သိမ်းနိုင်သည်။ သိမ်းထားသော point ကို ရွေးလျှင် `/navigate_to_pose` သို့ပို့ပြီး browser `localStorage` တွင် JSON အဖြစ် သိမ်းထားသည်။ တစ်ခုချင်းဖျက်ခြင်းနှင့် အားလုံးရှင်းခြင်းကိုလည်း ပြုလုပ်နိုင်သည်။
 - ဘယ်ဘက် panel မှ `Navigation`, `Mapping`, `Remapping` mode များကို `/change_mode` topic သို့ တောင်းဆိုနိုင်သည်။ ထို mode များကို လက်ခံကိုင်တွယ်ပေးမည့် ROS node သည် သီးခြားလိုအပ်သည်။
 - Virtual joystick ဖြင့် `geometry_msgs/msg/Twist` command များကို ထုတ်လွှင့်နိုင်သည်။ အသုံးမပြုမီ velocity topic နှင့် robot ကိုက်ညီကြောင်း စစ်ဆေးပါ။
 - `Programming session` တွင် JavaScript canvas sketch နှင့် ESP32 Arduino code ရေးသား၊ browser ထဲတွင် သိမ်းဆည်း၊ `.js` သို့မဟုတ် `.ino` ဖိုင်အဖြစ် download လုပ်နိုင်သည်။
@@ -68,6 +69,8 @@ URL ထဲက `192.168.1.20` ကို သင့် rosbridge server ၏ host �
 `Advanced` ကိုဖွင့်ပြီး fixed frame နှင့် topic များကို ပြင်နိုင်သည်။ `Refresh available topics` ဖြင့် ROS မှ ရရှိနိုင်သော topic များကို ရှာဖွေပြီး `Apply topics` ဖြင့် အသုံးပြုမည့် topic များ သတ်မှတ်ပါ။ ရွေးချယ်မှုများကို browser `localStorage` ထဲတွင် သိမ်းထားသည်။
 
 `Go Pose` ဖြင့် `/navigate_to_pose` သို့ goal ပို့နိုင်ပြီး `Initial Pose` ဖြင့် map ပေါ် drag လုပ်ကာ သတ်မှတ်ထားသော initial pose topic သို့ pose ပို့နိုင်သည်။ `Draw Path` တွင် map ပေါ် waypoint များနှိပ်ထည့်ပြီး `Send Path` ကိုနှိပ်ပါက `/follow_waypoints` action သို့ပို့သည်။
+
+`Send Path` options တွင် loop count သတ်မှတ်နိုင်သည်။ `0` သည် path တစ်ကြိမ်သွားခြင်းဖြစ်ပြီး `Infinite` ကိုရွေးပါက အဆုံးမရှိ patrol လုပ်ရန် ရည်ရွယ်ထားသည်။ လုပ်ဆောင်နေစဉ် `Stop Path` ကိုနှိပ်၍ action ကို cancel လုပ်နိုင်သည်။
 
 `Navigation path` topic မှ `nav_msgs/msg/Path` လက်ခံရရှိပါက လက်ရှိ ROS path ကို map ပေါ်တွင် cyan line ဖြင့် ပြသည်။ ပုံမှန် topic သည် `/plan` ဖြစ်ပြီး Advanced ထဲတွင် topic အမည်ကို ပြောင်းနိုင်သည်။
 

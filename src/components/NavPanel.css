@@ -211,6 +211,215 @@
   text-align: right;
 }
 
+.saved-position-tools {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.create-position-control {
+  display: grid;
+  grid-template-columns: 1fr 32px;
+  gap: 4px;
+}
+
+.create-position-button {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 9px;
+  border: 1px solid #526345;
+  border-radius: 3px;
+  background: #202728;
+  color: #dce8d7;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  text-align: left;
+}
+
+.create-position-button:hover,
+.create-position-button.active {
+  border-color: #91ad59;
+  background: #2b3424;
+  color: #d7f39a;
+}
+
+.create-position-button img,
+.saved-position-go img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.position-panel-toggle {
+  display: grid;
+  place-items: center;
+  border: 1px solid #394344;
+  border-radius: 3px;
+  background: #202728;
+  color: #a8b591;
+  cursor: pointer;
+  font: inherit;
+  font-size: 16px;
+}
+
+.position-panel-toggle:hover {
+  border-color: #91ad59;
+  color: #d7f39a;
+}
+
+.saved-position-popover {
+  display: grid;
+  gap: 8px;
+  max-height: 30vh;
+  overflow: auto;
+  padding: 9px;
+  border: 1px solid #394344;
+  border-radius: 3px;
+  background: #1b2122;
+  scrollbar-color: #748658 #202728;
+  scrollbar-width: thin;
+}
+
+.saved-position-popover small,
+.new-position-form label {
+  color: #9ba7a0;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.new-position-form {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #303a3b;
+}
+
+.new-position-form input {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 7px;
+  border: 1px solid #3a4542;
+  border-radius: 3px;
+  outline: none;
+  background: #101515;
+  color: #ecf2e9;
+  font: inherit;
+  font-size: 10px;
+}
+
+.new-position-form input:focus {
+  border-color: #91ad59;
+}
+
+.new-position-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.new-position-actions button,
+.clear-positions-button {
+  min-height: 27px;
+  padding: 0 8px;
+  border: 1px solid #526345;
+  border-radius: 3px;
+  background: #2b3424;
+  color: #d7f39a;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+}
+
+.new-position-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.new-position-actions button + button {
+  border-color: #3a4542;
+  background: #202728;
+  color: #c2cbc5;
+}
+
+.saved-position-list {
+  display: grid;
+  gap: 4px;
+}
+
+.saved-position-row {
+  display: grid;
+  grid-template-columns: 1fr 28px;
+  gap: 4px;
+}
+
+.saved-position-go {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 3px 7px;
+  border: 1px solid #3a4542;
+  border-radius: 3px;
+  background: #202728;
+  color: #dce8d7;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  text-align: left;
+}
+
+.saved-position-go:hover {
+  border-color: #91ad59;
+  color: #d7f39a;
+}
+
+.saved-position-go img {
+  flex: 0 0 20px;
+}
+
+.saved-position-go span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.delete-position-button {
+  display: grid;
+  place-items: center;
+  border: 1px solid #70403c;
+  border-radius: 3px;
+  background: #342322;
+  color: #f19a8c;
+  cursor: pointer;
+}
+
+.delete-position-button svg,
+.clear-positions-button svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.clear-positions-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-color: #70403c;
+  background: #342322;
+  color: #f19a8c;
+}
+
 .panel-footer {
   display: grid;
   gap: 7px;

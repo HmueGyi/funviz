@@ -17,8 +17,10 @@ import * as THREE from "three";
 import ROSLIB from "roslib";
 import robotIconUrl from "./icons/robot.svg";
 import initialPoseIconUrl from "./icons/init_pose.svg";
+import positionMarkerIconUrl from "./icons/position_marker.svg";
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
+const SAVED_POSITIONS_KEY = "funviz.savedPositions";
 
 function Visualizer() {
   const ros = useContext(RosContext);
@@ -42,6 +44,7 @@ function Visualizer() {
   const sceneRef = useRef(null);
   const lidarPointsRef = useRef([]);
   const [sceneReady, setSceneReady] = useState(false);
+  const [positionMarkersReady, setPositionMarkersReady] = useState(0);
   const [rosConnected, setRosConnected] = useState(Boolean(ros?.isConnected));
   const [showTfFrames, setShowTfFrames] = useState(false);
   const [navPanelWidth, setNavPanelWidth] = useState(266);
@@ -61,8 +64,11 @@ function Visualizer() {
   const robotMarkerRef = useRef(null);
   const robotPoseRef = useRef(null);
   const navigationPathRef = useRef(null);
+  const savedPositionMarkersRef = useRef(new Map());
   const poseMarkerTargetRef = useRef(null);
   const actionMessageHandlerRef = useRef(null);
+  const pathActionMessageHandlerRef = useRef(null);
+  const pathGoalRef = useRef(null);
   const pinchDistanceRef = useRef(null);
   const lastTouchPositionRef = useRef(null);
   const lastPanCenterRef = useRef(null);
@@ -73,12 +79,36 @@ function Visualizer() {
   const [initialPoseMode, setInitialPoseMode] = useState(false);
   const [pathMode, setPathMode] = useState(false);
   const [pathPoints, setPathPoints] = useState([]);
+  const [createWaypointMode, setCreateWaypointMode] = useState(false);
+  const [pendingSavedPosition, setPendingSavedPosition] = useState(null);
+  const [positionMenuOpen, setPositionMenuOpen] = useState(false);
+  const [newPositionName, setNewPositionName] = useState("");
+  const [savedPositions, setSavedPositions] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(SAVED_POSITIONS_KEY) || "[]");
+      return Array.isArray(stored) ? stored.filter((point) => point?.id && point?.name && Number.isFinite(point.x) && Number.isFinite(point.y)) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [submittedPath, setSubmittedPath] = useState(null);
+  const [pathLoopCount, setPathLoopCount] = useState("0");
+  const [infinitePathLoops, setInfinitePathLoops] = useState(false);
+  const [activePathGoal, setActivePathGoal] = useState(null);
+  const [pathCancelRequested, setPathCancelRequested] = useState(false);
   const [navigationPath, setNavigationPath] = useState(null);
   const [goalStatus, setGoalStatus] = useState("");
+
+  useEffect(() => {
+    localStorage.setItem(SAVED_POSITIONS_KEY, JSON.stringify(savedPositions));
+  }, [savedPositions]);
 
   useEffect(() => () => {
     if (actionMessageHandlerRef.current && ros?.socket) {
       ros.socket.removeEventListener("message", actionMessageHandlerRef.current);
+    }
+    if (pathActionMessageHandlerRef.current && ros?.socket) {
+      ros.socket.removeEventListener("message", pathActionMessageHandlerRef.current);
     }
   }, [ros]);
 
@@ -102,8 +132,9 @@ function Visualizer() {
   }, [clearGoalMarker, odomData]);
 
   useEffect(() => {
-    if (!sceneRef.current || pathPoints.length === 0) return undefined;
-    const points = pathPoints.map(({ x, y }) => new THREE.Vector3(x, y, 0.24));
+    const visiblePath = submittedPath || pathPoints;
+    if (!sceneRef.current || visiblePath.length === 0) return undefined;
+    const points = visiblePath.map(({ x, y }) => new THREE.Vector3(x, y, 0.24));
     const geometry = new THREE.BufferGeometry().setFromPoints(points);
     const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0x62cbe8, linewidth: 2 }));
     const markers = points.map((point) => {
@@ -123,7 +154,224 @@ function Visualizer() {
         marker.material.dispose();
       });
     };
-  }, [pathPoints, sceneReady]);
+  }, [pathPoints, sceneReady, submittedPath]);
+
+  useEffect(() => {
+    if (!sceneReady || !sceneRef.current || savedPositions.length === 0) return undefined;
+    let cancelled = false;
+    let markerTexture = null;
+    const groups = [];
+    const markerGroups = new Map();
+    new THREE.TextureLoader().load(positionMarkerIconUrl, (texture) => {
+      if (cancelled) { texture.dispose(); return; }
+      markerTexture = texture;
+      texture.colorSpace = THREE.SRGBColorSpace;
+      savedPositions.forEach((savedPosition) => {
+        const group = new THREE.Group();
+        group.position.z = 0.22;
+        group.visible = false;
+        const icon = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.32, 0.36),
+          new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+        );
+        icon.position.y = 0.17;
+        icon.position.z = 0.04;
+        icon.renderOrder = 18;
+        group.add(icon);
+
+        const labelCanvas = document.createElement("canvas");
+        labelCanvas.width = 512;
+        labelCanvas.height = 96;
+        const context = labelCanvas.getContext("2d");
+        context.font = "bold 48px Arial, sans-serif";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.lineJoin = "round";
+        context.lineWidth = 9;
+        context.strokeStyle = "rgba(21, 26, 27, 0.94)";
+        context.strokeText(savedPosition.name, 256, 48, 490);
+        context.fillStyle = "#ffffff";
+        context.fillText(savedPosition.name, 256, 48, 490);
+        const labelTexture = new THREE.CanvasTexture(labelCanvas);
+        labelTexture.colorSpace = THREE.SRGBColorSpace;
+        const labelWidth = Math.max(0.48, Math.min(2.2, savedPosition.name.length * 0.095));
+        const label = new THREE.Mesh(
+          new THREE.PlaneGeometry(labelWidth, 0.18),
+          new THREE.MeshBasicMaterial({ map: labelTexture, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+        );
+        label.position.set(0, -0.2, 0.04);
+        label.renderOrder = 19;
+        group.add(label);
+        groups.push(group);
+        markerGroups.set(savedPosition.id, group);
+        sceneRef.current?.add(group);
+      });
+      savedPositionMarkersRef.current = markerGroups;
+      setPositionMarkersReady((revision) => revision + 1);
+    });
+    return () => {
+      cancelled = true;
+      const textures = new Set();
+      if (markerTexture) textures.add(markerTexture);
+      groups.forEach((group) => {
+        sceneRef.current?.remove(group);
+        group.traverse((object) => {
+          object.geometry?.dispose();
+          if (object.material) {
+            if (object.material.map) textures.add(object.material.map);
+            object.material.dispose();
+          }
+        });
+      });
+      textures.forEach((texture) => texture.dispose());
+      savedPositionMarkersRef.current = new Map();
+    };
+  }, [savedPositions, sceneReady]);
+
+  useEffect(() => {
+    const markers = savedPositionMarkersRef.current;
+    savedPositions.forEach((savedPosition) => {
+      const marker = markers.get(savedPosition.id);
+      if (!marker) return;
+      const transformed = transformPose(
+        { x: savedPosition.x, y: savedPosition.y, z: 0 },
+        { x: 0, y: 0, z: 0, w: 1 },
+        savedPosition.frameId,
+        actionFrame
+      );
+      const sameFrame = normalizeFrameId(savedPosition.frameId) === normalizeFrameId(actionFrame);
+      const position = transformed?.position || (sameFrame ? savedPosition : null);
+      marker.visible = Boolean(position);
+      if (position) marker.position.set(position.x, position.y, 0.22);
+    });
+  }, [actionFrame, positionMarkersReady, savedPositions, transformPose, transformRevision]);
+
+  useEffect(() => {
+    if (activePathGoal || !submittedPath?.length || !odomData?.position) return;
+    const finalPoint = submittedPath[submittedPath.length - 1];
+    if (Math.hypot(odomData.position.x - finalPoint.x, odomData.position.y - finalPoint.y) <= 0.25) {
+      setSubmittedPath(null);
+    }
+  }, [activePathGoal, odomData, submittedPath]);
+
+  const handleCreatePoint = () => {
+    setPositionMenuOpen(true);
+    if (createWaypointMode) {
+      setCreateWaypointMode(false);
+      setGoalStatus("Point creation cancelled");
+      return;
+    }
+    setPendingSavedPosition(null);
+    setNewPositionName("");
+    setCreateWaypointMode(true);
+    setPathMode(false);
+    setGoPoseMode(false);
+    setInitialPoseMode(false);
+    setGoalStatus("Click the map to place a saved position");
+  };
+
+  const handleSavePosition = (event) => {
+    event.preventDefault();
+    const normalizedName = newPositionName.trim();
+    if (!normalizedName) return false;
+    if (savedPositions.some((point) => point.name.toLowerCase() === normalizedName.toLowerCase())) {
+      setGoalStatus("A saved position already uses that name");
+      return;
+    }
+    setSavedPositions((points) => [...points, {
+      id: `position-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      name: normalizedName,
+      x: pendingSavedPosition.x,
+      y: pendingSavedPosition.y,
+      frameId: pendingSavedPosition.frameId,
+    }]);
+    setPendingSavedPosition(null);
+    setNewPositionName("");
+    setGoalStatus(`Saved position: ${normalizedName}`);
+  };
+
+  const sendNavigationGoal = (position, yaw = 0, trackGoalMarker = false) => {
+    if (!ros?.isConnected) {
+      setGoalStatus("ROS connection unavailable");
+      return;
+    }
+    const socket = ros.socket;
+    if (!socket?.addEventListener) {
+      setGoalStatus("ROS connection does not support action goals");
+      return;
+    }
+    if (trackGoalMarker) {
+      poseMarkerTargetRef.current = { x: position.x, y: position.y };
+      if (odomData?.position && Math.hypot(odomData.position.x - position.x, odomData.position.y - position.y) <= 0.25) clearGoalMarker();
+    }
+    if (actionMessageHandlerRef.current) socket.removeEventListener("message", actionMessageHandlerRef.current);
+
+    const goalId = `funviz-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const actionName = "/navigate_to_pose";
+    const actionMessageHandler = (event) => {
+      if (typeof event.data !== "string") return;
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (message.id !== goalId || message.action !== actionName) return;
+      if (message.op === "action_feedback") {
+        setGoalStatus("Navigation in progress");
+      } else if (message.op === "action_result") {
+        socket.removeEventListener("message", actionMessageHandler);
+        actionMessageHandlerRef.current = null;
+        if (message.result && message.status === 4) {
+          setGoalStatus("Navigation succeeded");
+          if (trackGoalMarker) clearGoalMarker();
+        } else if (message.result && message.status === 5) {
+          setGoalStatus("Navigation canceled");
+        } else {
+          setGoalStatus(`Navigation failed: ${message.values || "goal rejected"}`);
+        }
+        setGoPoseMode(false);
+      }
+    };
+    actionMessageHandlerRef.current = actionMessageHandler;
+    socket.addEventListener("message", actionMessageHandler);
+    setGoalStatus("Goal submitted; waiting for navigation feedback");
+    ros.callOnConnection({
+      op: "send_action_goal",
+      id: goalId,
+      action: actionName,
+      action_type: "nav2_msgs/action/NavigateToPose",
+      args: {
+        pose: {
+          header: { stamp: { sec: 0, nanosec: 0 }, frame_id: actionFrame },
+          pose: {
+            position: { x: position.x, y: position.y, z: 0 },
+            orientation: { x: 0, y: 0, z: Math.sin(yaw / 2), w: Math.cos(yaw / 2) },
+          },
+        },
+        behavior_tree: "",
+      },
+      feedback: true,
+    });
+  };
+
+  const getSavedPositionInActionFrame = (savedPosition) => {
+    const transformed = transformPose(
+      { x: savedPosition.x, y: savedPosition.y, z: 0 },
+      { x: 0, y: 0, z: 0, w: 1 },
+      savedPosition.frameId,
+      actionFrame
+    );
+    const sameFrame = normalizeFrameId(savedPosition.frameId) === normalizeFrameId(actionFrame);
+    return transformed?.position || (sameFrame ? savedPosition : null);
+  };
+
+  const goToSavedPosition = (savedPosition) => {
+    setCreateWaypointMode(false);
+    setPendingSavedPosition(null);
+    const position = getSavedPositionInActionFrame(savedPosition);
+    if (!position) {
+      setGoalStatus(`Cannot transform ${savedPosition.name} into ${actionFrame}`);
+      return;
+    }
+    sendNavigationGoal(position, 0);
+  };
 
   useEffect(() => {
     if (!sceneReady || !sceneRef.current) return undefined;
@@ -506,18 +754,37 @@ function Visualizer() {
   };
 
   const handleCanvasMouseDown = (event) => {
-    if (!goPoseMode && !initialPoseMode && !pathMode) {
+    if (!goPoseMode && !initialPoseMode && !pathMode && !createWaypointMode) {
+      if (event.button === 0) {
+        const clickPoint = getWorldPoint(event);
+        const worldPerPixel = cameraDistance * 2 * Math.tan((75 * Math.PI / 180) / 2) / Math.max(mountRef.current?.clientHeight || 1, 1);
+        const tolerance = Math.min(1.25, Math.max(0.22, worldPerPixel * 10));
+        const hit = savedPositions
+          .map((savedPosition) => ({ savedPosition, position: getSavedPositionInActionFrame(savedPosition) }))
+          .filter(({ savedPosition, position }) => position && clickPoint
+            && Math.abs(clickPoint.x - position.x) <= Math.max(tolerance, savedPosition.name.length * 0.045)
+            && clickPoint.y >= position.y - 0.42 - tolerance
+            && clickPoint.y <= position.y + 0.38 + tolerance)
+          .sort((left, right) => Math.hypot(clickPoint.x - left.position.x, clickPoint.y - left.position.y)
+            - Math.hypot(clickPoint.x - right.position.x, clickPoint.y - right.position.y))[0];
+        if (hit) {
+          event.preventDefault();
+          goToSavedPosition(hit.savedPosition);
+          return;
+        }
+      }
       userMovedCameraRef.current = true;
       startDrag(event);
       return;
     }
     event.preventDefault();
-    if (pathMode) return;
+    if (pathMode || createWaypointMode) return;
     goalStartRef.current = getWorldPoint(event);
     if (goalStartRef.current) updateGoalMarker(goalStartRef.current, goalStartRef.current);
   };
 
   const handleCanvasMouseMove = (event) => {
+    if (createWaypointMode) return;
     if ((goPoseMode || initialPoseMode) && goalStartRef.current) {
       const current = getWorldPoint(event);
       if (current) updateGoalMarker(goalStartRef.current, current);
@@ -527,6 +794,15 @@ function Visualizer() {
   };
 
   const handleCanvasMouseUp = (event) => {
+    if (createWaypointMode) {
+      const point = getWorldPoint(event);
+      if (point) {
+        setPendingSavedPosition({ x: point.x, y: point.y, frameId: actionFrame });
+        setCreateWaypointMode(false);
+        setGoalStatus("Enter a name for this position");
+      }
+      return;
+    }
     if (pathMode) {
       const point = getWorldPoint(event);
       if (point) setPathPoints((points) => [...points, { x: point.x, y: point.y }]);
@@ -556,95 +832,81 @@ function Visualizer() {
     const end = getWorldPoint(event);
     goalStartRef.current = null;
     if (!end) return;
-
-    if (!ros?.isConnected) {
-      setGoalStatus("ROS connection unavailable");
-      return;
-    }
-
     const yaw = Math.atan2(end.y - start.y, end.x - start.x);
-    poseMarkerTargetRef.current = { x: start.x, y: start.y };
-    if (odomData?.position && Math.hypot(odomData.position.x - start.x, odomData.position.y - start.y) <= 0.25) clearGoalMarker();
-    const socket = ros.socket;
-    if (!socket?.addEventListener) {
-      setGoalStatus("ROS connection does not support action goals");
-      return;
-    }
-
-    if (actionMessageHandlerRef.current) {
-      socket.removeEventListener("message", actionMessageHandlerRef.current);
-    }
-
-    const goalId = `funviz-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const actionName = "/navigate_to_pose";
-    const actionMessageHandler = (event) => {
-      if (typeof event.data !== "string") return;
-      let message;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (message.id !== goalId || message.action !== actionName) return;
-
-      if (message.op === "action_feedback") {
-        setGoalStatus("Navigation in progress");
-      } else if (message.op === "action_result") {
-        socket.removeEventListener("message", actionMessageHandler);
-        actionMessageHandlerRef.current = null;
-        if (message.result && message.status === 4) {
-          setGoalStatus("Navigation succeeded");
-          clearGoalMarker();
-        } else if (message.result && message.status === 5) {
-          setGoalStatus("Navigation canceled");
-        } else {
-          setGoalStatus(`Navigation failed: ${message.values || "goal rejected"}`);
-        }
-        setGoPoseMode(false);
-      }
-    };
-
-    actionMessageHandlerRef.current = actionMessageHandler;
-    socket.addEventListener("message", actionMessageHandler);
-    setGoalStatus("Goal submitted; waiting for navigation feedback");
-    ros.callOnConnection({
-      op: "send_action_goal",
-      id: goalId,
-      action: actionName,
-      action_type: "nav2_msgs/action/NavigateToPose",
-      args: {
-        pose: {
-          header: { stamp: { sec: 0, nanosec: 0 }, frame_id: actionFrame },
-          pose: {
-            position: { x: start.x, y: start.y, z: 0 },
-            orientation: {
-              x: 0,
-              y: 0,
-              z: Math.sin(yaw / 2),
-              w: Math.cos(yaw / 2),
-            },
-          },
-        },
-        behavior_tree: "",
-      },
-      feedback: true,
-    });
+    sendNavigationGoal(start, yaw, true);
   };
 
   const submitPath = () => {
     if (pathPoints.length < 2) { setGoalStatus("Draw at least two path points"); return; }
     if (!ros?.isConnected) { setGoalStatus("ROS connection unavailable"); return; }
     if (!ros.socket?.addEventListener) { setGoalStatus("ROS connection does not support action goals"); return; }
+    const loopCount = Number(pathLoopCount);
+    if (!infinitePathLoops && (pathLoopCount.trim() === "" || !Number.isInteger(loopCount) || loopCount < 0 || loopCount > 4294967295)) {
+      setGoalStatus("Loop count must be an integer from 0 to 4294967295");
+      return;
+    }
     const poses = pathPoints.map((point, index) => {
       const next = pathPoints[index + 1] || point;
       const previous = pathPoints[index - 1] || point;
       const yaw = Math.atan2(next.y - previous.y, next.x - previous.x);
       return { header: { stamp: { sec: 0, nanosec: 0 }, frame_id: actionFrame }, pose: { position: { x: point.x, y: point.y, z: 0 }, orientation: { x: 0, y: 0, z: Math.sin(yaw / 2), w: Math.cos(yaw / 2) } } };
     });
-    ros.callOnConnection({ op: "send_action_goal", id: `funviz-path-${Date.now()}`, action: "/follow_waypoints", action_type: "nav2_msgs/action/FollowWaypoints", args: { poses }, feedback: true });
-    setGoalStatus(`Path with ${poses.length} waypoints submitted`);
+    const goalId = `funviz-path-${Date.now()}`;
+    const actionName = "/follow_waypoints";
+    if (pathActionMessageHandlerRef.current) {
+      ros.socket.removeEventListener("message", pathActionMessageHandlerRef.current);
+    }
+    const handlePathActionMessage = (event) => {
+      if (typeof event.data !== "string") return;
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (message.id !== goalId || message.action !== actionName) return;
+      if (message.op === "action_feedback") {
+        const waypoint = message.values?.current_waypoint;
+        if (Number.isInteger(waypoint)) setGoalStatus(`Following waypoint ${waypoint + 1} of ${poses.length}`);
+      } else if (message.op === "action_result") {
+        ros.socket.removeEventListener("message", handlePathActionMessage);
+        pathActionMessageHandlerRef.current = null;
+        pathGoalRef.current = null;
+        setActivePathGoal(null);
+        setPathCancelRequested(false);
+        if (message.status === 4) {
+          setGoalStatus("Path completed");
+          setSubmittedPath(null);
+        } else if (message.status === 5) {
+          setGoalStatus("Path stopped");
+          setSubmittedPath(null);
+        } else {
+          setGoalStatus(`Path failed: ${message.values || "goal rejected"}`);
+          setSubmittedPath(null);
+        }
+      }
+    };
+    pathActionMessageHandlerRef.current = handlePathActionMessage;
+    pathGoalRef.current = { id: goalId, action: actionName };
+    setActivePathGoal({ id: goalId, action: actionName });
+    setPathCancelRequested(false);
+    ros.socket.addEventListener("message", handlePathActionMessage);
+    ros.callOnConnection({
+      op: "send_action_goal",
+      id: goalId,
+      action: actionName,
+      action_type: "nav2_msgs/action/FollowWaypoints",
+      args: { poses, number_of_loops: infinitePathLoops ? 4294967295 : loopCount },
+      feedback: true,
+    });
+    setGoalStatus(infinitePathLoops ? "Infinite path patrol started" : `Path with ${poses.length} waypoints submitted`);
+    setSubmittedPath(pathPoints);
     setPathPoints([]);
     setPathMode(false);
+  };
+
+  const cancelPath = () => {
+    const goal = pathGoalRef.current;
+    if (!goal || !ros?.isConnected || pathCancelRequested) return;
+    ros.callOnConnection({ op: "cancel_action_goal", id: goal.id, action: goal.action });
+    setPathCancelRequested(true);
+    setGoalStatus("Path stop requested");
   };
 
   const handleCanvasLeave = () => {
@@ -770,8 +1032,93 @@ function Visualizer() {
           </div>
           <div className="header-tools">
             <button type="button" className={`go-pose-button${initialPoseMode ? " active" : ""}`} aria-pressed={initialPoseMode} onClick={() => { setInitialPoseMode((active) => !active); setGoPoseMode(false); setPathMode(false); setGoalStatus("Drag on the map to set initial position and heading"); }}><img className="pose-tool-icon" src={initialPoseIconUrl} alt="" aria-hidden="true" />{initialPoseMode ? "Cancel start" : "Initial Pose"}</button>
-            <button type="button" className={`go-pose-button${pathMode ? " active" : ""}`} aria-pressed={pathMode} onClick={() => { setPathMode((active) => !active); setGoPoseMode(false); setInitialPoseMode(false); setPathPoints([]); setGoalStatus("Click map locations to add path waypoints"); }}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />{pathMode ? "Finish path" : "Draw Path"}</button>
-            {pathPoints.length > 0 && <button type="button" className="go-pose-button" onClick={submitPath}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />Send Path ({pathPoints.length})</button>}
+            <div className="position-tool-group">
+              <button type="button" className={`go-pose-button create-position-header-button${createWaypointMode ? " active" : ""}`} aria-pressed={createWaypointMode} aria-expanded={positionMenuOpen} onClick={() => {
+                const open = !positionMenuOpen;
+                setPositionMenuOpen(open);
+                if (!open && createWaypointMode) {
+                  setCreateWaypointMode(false);
+                  setGoalStatus("Point creation cancelled");
+                }
+              }}>
+                <img className="pose-tool-icon" src={positionMarkerIconUrl} alt="" aria-hidden="true" />
+                {createWaypointMode ? "Placing Point" : "Create Point"}
+              </button>
+              {positionMenuOpen && (
+                <div className="saved-position-popover position-menu-popover">
+                  <div className="position-menu-heading">
+                    <strong>Saved positions</strong>
+                    <button type="button" aria-label="Close saved positions" onClick={() => setPositionMenuOpen(false)}>×</button>
+                  </div>
+                  <button type="button" className="add-saved-position-button" onClick={handleCreatePoint}>
+                    <span className="add-position-plus" aria-hidden="true">{createWaypointMode ? "−" : "+"}</span>
+                    {createWaypointMode ? "Cancel point placement" : "Add another point"}
+                  </button>
+                  {pendingSavedPosition && (
+                    <form className="new-position-form" onSubmit={handleSavePosition}>
+                      <label htmlFor="new-position-name">Name this position</label>
+                      <input id="new-position-name" autoFocus maxLength={32} value={newPositionName} onChange={(event) => setNewPositionName(event.target.value)} placeholder="e.g. Charging station" />
+                      <div className="new-position-actions">
+                        <button type="submit" disabled={!newPositionName.trim()}>Save</button>
+                        <button type="button" onClick={() => { setNewPositionName(""); setPendingSavedPosition(null); }}>Cancel</button>
+                      </div>
+                    </form>
+                  )}
+                  {savedPositions.length > 0 && (
+                    <div className="saved-position-list" aria-label="Saved map positions">
+                      {savedPositions.map((position) => (
+                        <div className="saved-position-row" key={position.id}>
+                          <button type="button" className="saved-position-go" onClick={() => goToSavedPosition(position)} title={`Navigate to ${position.name}`}>
+                            <img src={positionMarkerIconUrl} alt="" aria-hidden="true" />
+                            <span>Go {position.name}</span>
+                          </button>
+                          <button type="button" className="delete-position-button" aria-label={`Delete ${position.name}`} title={`Delete ${position.name}`} onClick={() => setSavedPositions((points) => points.filter((point) => point.id !== position.id))}>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 3v7m6-7v7" /></svg>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {savedPositions.length > 0 && (
+                    <button type="button" className="clear-positions-button" onClick={() => { setSavedPositions([]); setGoalStatus("All saved positions cleared"); }}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 3v7m6-7v7" /></svg>
+                      Clear all waypoints
+                    </button>
+                  )}
+                  {!pendingSavedPosition && savedPositions.length === 0 && <small>Use Add another point, then click the map to save a named location.</small>}
+                </div>
+              )}
+            </div>
+            <div className="path-tool-group">
+              <button type="button" className={`go-pose-button${pathMode ? " active" : ""}`} aria-pressed={pathMode} onClick={() => { if (pathMode) { setPathMode(false); setGoalStatus("Path drawing finished"); } else { setSubmittedPath(null); setPathPoints([]); setPathMode(true); setGoPoseMode(false); setInitialPoseMode(false); setGoalStatus("Click map locations to add path waypoints"); } }}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />{pathMode ? "Finish path" : "Draw Path"}</button>
+              {(pathPoints.length >= 2 || activePathGoal) && (
+                <div className="path-options-popover">
+                  {!activePathGoal && (
+                    <>
+                      <label className="path-loop-field">
+                        <span>Loop count</span>
+                        <input type="number" min="0" max="4294967295" step="1" value={pathLoopCount} disabled={infinitePathLoops} onChange={(event) => setPathLoopCount(event.target.value)} aria-label="Path loop count" />
+                      </label>
+                      <label className="path-infinite-field">
+                        <input type="checkbox" checked={infinitePathLoops} onChange={(event) => setInfinitePathLoops(event.target.checked)} />
+                        <span>Infinite (until stopped)</span>
+                      </label>
+                      <small className="path-loop-help">0 = one trip; each extra loop repeats the full path.</small>
+                    </>
+                  )}
+                  {activePathGoal ? (
+                    <button type="button" className="go-pose-button stop-path-button" onClick={cancelPath} disabled={pathCancelRequested}>
+                      {pathCancelRequested ? "Stopping..." : "Stop Path"}
+                    </button>
+                  ) : (
+                    <button type="button" className="go-pose-button send-path-button" onClick={submitPath} title={`Send ${pathPoints.length} waypoints to the robot`}>
+                      <img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />
+                      Send Path
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               className={`go-pose-button${goPoseMode ? " active" : ""}`}
@@ -803,7 +1150,7 @@ function Visualizer() {
           </div>
         </header>
         <div
-          className={`canvas-stage${goPoseMode || initialPoseMode || pathMode ? " pose-mode" : ""}`}
+          className={`canvas-stage${goPoseMode || initialPoseMode || pathMode || createWaypointMode ? " pose-mode" : ""}`}
           data-camera-distance={cameraDistance}
           data-camera-rotation={cameraRotation.z}
           data-camera-x={cameraPosition.x}
