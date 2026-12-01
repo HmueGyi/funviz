@@ -63,10 +63,13 @@ URL ထဲက `192.168.1.20` ကို သင့် rosbridge server ၏ host �
 | Static TF | `/tf_static` | `tf2_msgs/TFMessage` |
 | Velocity command | `/cmd_vel` | `geometry_msgs/msg/Twist` |
 | Initial pose | `/initialpose` | `geometry_msgs/msg/PoseWithCovarianceStamped` |
+| Navigation path | `/plan` | `nav_msgs/msg/Path` |
 
 `Advanced` ကိုဖွင့်ပြီး fixed frame နှင့် topic များကို ပြင်နိုင်သည်။ `Refresh available topics` ဖြင့် ROS မှ ရရှိနိုင်သော topic များကို ရှာဖွေပြီး `Apply topics` ဖြင့် အသုံးပြုမည့် topic များ သတ်မှတ်ပါ။ ရွေးချယ်မှုများကို browser `localStorage` ထဲတွင် သိမ်းထားသည်။
 
 `Go Pose` ဖြင့် `/navigate_to_pose` သို့ goal ပို့နိုင်ပြီး `Initial Pose` ဖြင့် map ပေါ် drag လုပ်ကာ သတ်မှတ်ထားသော initial pose topic သို့ pose ပို့နိုင်သည်။ `Draw Path` တွင် map ပေါ် waypoint များနှိပ်ထည့်ပြီး `Send Path` ကိုနှိပ်ပါက `/follow_waypoints` action သို့ပို့သည်။
+
+`Navigation path` topic မှ `nav_msgs/msg/Path` လက်ခံရရှိပါက လက်ရှိ ROS path ကို map ပေါ်တွင် cyan line ဖြင့် ပြသည်။ ပုံမှန် topic သည် `/plan` ဖြစ်ပြီး Advanced ထဲတွင် topic အမည်ကို ပြောင်းနိုင်သည်။
 
 ## $\color{red}{\text{အသုံးဝင်သော command များ}}$
 

@@ -14,14 +14,12 @@ const topicFields = [
   ["odometry", "Odometry", "nav_msgs/msg/Odometry"],
   ["tf", "TF", "tf2_msgs/TFMessage"],
   ["tfStatic", "TF static", "tf2_msgs/TFMessage"],
-<<<<<<< HEAD
 
 
   ["velocity", "Velocity command", "geometry_msgs/msg/TwistStamped"], // jazzy အတွက် ပြောင်းထားတာ။ humble အတွက်ဆို geometry_msgs/msg/Twist။
-=======
-  ["velocity", "Velocity command", "geometry_msgs/msg/Twist"],
+
   ["initialPose", "Initial pose", "geometry_msgs/msg/PoseWithCovarianceStamped"],
->>>>>>> main
+  ["path", "Navigation path", "nav_msgs/msg/Path"],
 ];
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");

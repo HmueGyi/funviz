@@ -58,6 +58,7 @@ function Visualizer() {
   const goalMarkerRef = useRef(null);
   const robotMarkerRef = useRef(null);
   const robotPoseRef = useRef(null);
+  const navigationPathRef = useRef(null);
   const poseMarkerTargetRef = useRef(null);
   const actionMessageHandlerRef = useRef(null);
   const pinchDistanceRef = useRef(null);
@@ -70,6 +71,7 @@ function Visualizer() {
   const [initialPoseMode, setInitialPoseMode] = useState(false);
   const [pathMode, setPathMode] = useState(false);
   const [pathPoints, setPathPoints] = useState([]);
+  const [navigationPath, setNavigationPath] = useState(null);
   const [goalStatus, setGoalStatus] = useState("");
 
   useEffect(() => () => {
@@ -160,6 +162,52 @@ function Visualizer() {
       robotMarkerRef.current.rotation.z = yaw - Math.PI / 2;
     }
   }, [odomData]);
+
+  useEffect(() => {
+    if (!ros || !topics.path) return undefined;
+    const pathTopic = new ROSLIB.Topic({
+      ros,
+      name: topics.path,
+      messageType: "nav_msgs/msg/Path",
+    });
+    pathTopic.subscribe((message) => setNavigationPath(message));
+    return () => pathTopic.unsubscribe();
+  }, [ros, topics.path]);
+
+  useEffect(() => {
+    if (navigationPathRef.current && sceneRef.current) {
+      sceneRef.current.remove(navigationPathRef.current);
+      navigationPathRef.current.geometry.dispose();
+      navigationPathRef.current.material.dispose();
+      navigationPathRef.current = null;
+    }
+    if (!sceneReady || !sceneRef.current || !navigationPath?.poses?.length) return undefined;
+
+    const points = navigationPath.poses.map((poseStamped) => {
+      const pose = poseStamped.pose;
+      const frameId = poseStamped.header?.frame_id || navigationPath.header?.frame_id;
+      const transformed = transformPose(pose.position, pose.orientation, frameId, actionFrame);
+      const sameFrame = normalizeFrameId(frameId) === normalizeFrameId(actionFrame);
+      const position = transformed?.position || (sameFrame ? pose.position : null);
+      if (!position) return null;
+      return new THREE.Vector3(position.x, position.y, 0.12);
+    }).filter(Boolean);
+    if (points.length < 2) return undefined;
+
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const material = new THREE.LineBasicMaterial({ color: 0x42d8e8, linewidth: 2 });
+    const line = new THREE.Line(geometry, material);
+    line.renderOrder = 12;
+    sceneRef.current.add(line);
+    navigationPathRef.current = line;
+
+    return () => {
+      sceneRef.current?.remove(line);
+      geometry.dispose();
+      material.dispose();
+      if (navigationPathRef.current === line) navigationPathRef.current = null;
+    };
+  }, [actionFrame, navigationPath, sceneReady, transformPose, transformRevision]);
 
   useEffect(() => {
     if (!ros) {

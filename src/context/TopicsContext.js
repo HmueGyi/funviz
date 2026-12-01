@@ -11,6 +11,7 @@ export const DEFAULT_TOPICS = {
   tfStatic: "/tf_static",
   velocity: "/cmd_vel",
   initialPose: "/initialpose",
+  path: "/plan",
 };
 
 export const TopicsContext = createContext({
