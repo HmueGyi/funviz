@@ -40,6 +40,13 @@
   min-width: 220px;
 }
 
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+}
+
 .header-kicker,
 .header-coordinate > span,
 .footer-label {
@@ -111,6 +118,110 @@
 
 .position-tool-group {
   position: relative;
+}
+
+.virtual-wall-tool-group {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+}
+
+.virtual-wall-button {
+  min-width: 118px;
+  border-color: #874c45;
+  background: #382725;
+  color: #ffd7ce;
+}
+
+.virtual-wall-button:hover,
+.virtual-wall-button.active {
+  background: #ffb1a2;
+  color: #2a1715;
+}
+
+.virtual-wall-menu-toggle {
+  width: 22px;
+  margin-left: 2px;
+  border: 1px solid #874c45;
+  border-radius: 3px;
+  background: #382725;
+  color: #ffd7ce;
+  cursor: pointer;
+}
+
+.virtual-wall-popover {
+  position: absolute;
+  z-index: 9;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  width: 250px;
+  max-height: 54vh;
+  gap: 9px;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #68443e;
+  border-radius: 4px;
+  background: rgba(21, 26, 27, 0.98);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
+  color: #d8e1dc;
+  font-size: 10px;
+}
+
+.virtual-wall-popover small {
+  color: #a9b1ac;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.virtual-wall-popover .virtual-wall-nav2-note {
+  padding-top: 7px;
+  border-top: 1px solid #394241;
+  color: #f0c080;
+}
+
+.virtual-wall-popover code {
+  color: #ffd7ce;
+}
+
+.virtual-wall-popover .virtual-wall-launch-command {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 7px;
+  border-radius: 3px;
+  background: #111616;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.virtual-wall-list {
+  display: grid;
+  gap: 5px;
+}
+
+.virtual-wall-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 29px;
+  padding-left: 7px;
+  border: 1px solid #453b39;
+  border-radius: 3px;
+  background: #242929;
+}
+
+.virtual-wall-row > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.virtual-wall-row i {
+  width: 17px;
+  height: 4px;
+  background: #ff6256;
 }
 
 .create-position-header-button {
@@ -376,6 +487,10 @@
     font-size: 14px;
   }
 
+  .header-left {
+    gap: 8px;
+  }
+
   .header-context {
     gap: 7px;
     font-size: 9px;
@@ -397,8 +512,25 @@
     display: none;
   }
 
+  .header-left {
+    position: absolute;
+    z-index: 4;
+    top: 50%;
+    left: 10px;
+    transform: translateY(-50%);
+  }
+
+  .virtual-wall-button {
+    min-width: 34px;
+    padding: 0 7px;
+  }
+
+  .virtual-wall-button-label {
+    display: none;
+  }
+
   .header-tools {
-    width: 100%;
+    width: calc(100% - 50px);
     justify-content: flex-end;
     max-width: none;
     gap: 9px;

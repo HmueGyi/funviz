@@ -27,7 +27,38 @@ const composeTransforms = (outer, inner) => ({
   orientation: outer.orientation.clone().multiply(inner.orientation),
 });
 
-const findFrameTransform = (transforms, sourceFrame, targetFrame) => {
+const stampToNanoseconds = (stamp) => {
+  if (!stamp || !Number.isFinite(stamp.sec) || !Number.isFinite(stamp.nanosec)) return null;
+  return stamp.sec * 1e9 + stamp.nanosec;
+};
+
+const transformAtStamp = (samples, targetStamp) => {
+  if (!samples?.length) return null;
+  const staticSample = samples.find((sample) => sample.isStatic);
+  if (staticSample) return staticSample;
+  if (targetStamp == null) return samples[samples.length - 1];
+
+  let before = null;
+  let after = null;
+  for (const sample of samples) {
+    if (sample.stamp <= targetStamp && (!before || sample.stamp > before.stamp)) before = sample;
+    if (sample.stamp >= targetStamp && (!after || sample.stamp < after.stamp)) after = sample;
+  }
+  if (!before) return after;
+  if (!after) return before;
+  if (before.stamp === after.stamp) return before;
+
+  const ratio = (targetStamp - before.stamp) / (after.stamp - before.stamp);
+  const orientation = before.orientation.clone().slerp(after.orientation, ratio);
+  return {
+    parentFrame: before.parentFrame,
+    childFrame: before.childFrame,
+    position: before.position.clone().lerp(after.position, ratio),
+    orientation,
+  };
+};
+
+const findFrameTransform = (transforms, sourceFrame, targetFrame, targetStamp = null) => {
   const source = normalizeFrameId(sourceFrame);
   const target = normalizeFrameId(targetFrame);
   if (!source || !target) return null;
@@ -40,7 +71,10 @@ const findFrameTransform = (transforms, sourceFrame, targetFrame) => {
     graph.set(from, edges);
   };
 
-  transforms.forEach(({ parentFrame, childFrame, position, orientation }) => {
+  transforms.forEach((samples) => {
+    const selected = transformAtStamp(samples, targetStamp);
+    if (!selected) return;
+    const { parentFrame, childFrame, position, orientation } = selected;
     const parentFromChild = { position, orientation };
     addEdge(childFrame, parentFrame, parentFromChild);
     addEdge(parentFrame, childFrame, inverseTransform(parentFromChild));
@@ -78,11 +112,12 @@ export const OdomProvider = ({ children }) => {
     || "base_link";
   targetFrameRef.current = normalizeFrameId(targetFrame);
 
-  const transformPose = useCallback((position, orientation, sourceFrame, target = targetFrameRef.current) => {
+  const transformPose = useCallback((position, orientation, sourceFrame, target = targetFrameRef.current, stamp = null) => {
     const frameTransform = findFrameTransform(
       transformsRef.current,
       sourceFrame,
-      target
+      target,
+      stampToNanoseconds(stamp)
     );
     if (!frameTransform) return null;
 
@@ -141,18 +176,32 @@ export const OdomProvider = ({ children }) => {
       messageType: "tf2_msgs/TFMessage",
     });
 
-    const receiveTransforms = (message) => {
+    const receiveTransforms = (message, isStatic = false) => {
       message.transforms.forEach((transform) => {
         const { translation, rotation } = transform.transform;
         const parentFrame = normalizeFrameId(transform.header?.frame_id);
         const childFrame = normalizeFrameId(transform.child_frame_id);
         if (!parentFrame || !childFrame) return;
-        transforms.set(childFrame, {
+        const sample = {
           parentFrame,
           childFrame,
           position: new THREE.Vector3(translation.x, translation.y, translation.z),
           orientation: new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w),
-        });
+          stamp: stampToNanoseconds(transform.header?.stamp) ?? 0,
+          isStatic,
+        };
+        const history = transforms.get(childFrame) || [];
+        if (isStatic) {
+          transforms.set(childFrame, [sample]);
+        } else {
+          const existingIndex = history.findIndex((entry) => entry.stamp === sample.stamp);
+          if (existingIndex >= 0) history[existingIndex] = sample;
+          else history.push(sample);
+          history.sort((a, b) => a.stamp - b.stamp);
+          // Keep enough recent TF samples to bracket delayed sensor messages.
+          if (history.length > 400) history.splice(0, history.length - 400);
+          transforms.set(childFrame, history);
+        }
       });
       setTransformRevision((revision) => revision + 1);
       recomputeOdomRef.current();
@@ -173,7 +222,7 @@ export const OdomProvider = ({ children }) => {
       recomputeOdomRef.current();
     });
     tfListener.subscribe(receiveTransforms);
-    tfStaticListener.subscribe(receiveTransforms);
+    tfStaticListener.subscribe((message) => receiveTransforms(message, true));
 
     return () => {
       odomListener.unsubscribe();

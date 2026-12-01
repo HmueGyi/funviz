@@ -18,14 +18,70 @@ import ROSLIB from "roslib";
 import robotIconUrl from "./icons/robot.svg";
 import initialPoseIconUrl from "./icons/init_pose.svg";
 import positionMarkerIconUrl from "./icons/position_marker.svg";
+import wallIconUrl from "./icons/wall.svg";
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
 const SAVED_POSITIONS_KEY = "funviz.savedPositions";
+const VIRTUAL_WALLS_KEY = "funviz.virtualWalls";
+const VIRTUAL_WALL_TOPIC = "/funviz/virtual_wall_points";
+const CAMERA_FOV = 75;
+const INITIAL_CAMERA_DISTANCE = 8;
+
+const updateOrthographicFrustum = (camera, width, height, distance) => {
+  if (!width || !height) return;
+  const halfHeight = distance * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2));
+  const halfWidth = halfHeight * (width / height);
+  camera.left = -halfWidth;
+  camera.right = halfWidth;
+  camera.top = halfHeight;
+  camera.bottom = -halfHeight;
+  camera.userData.viewDistance = distance;
+  camera.updateProjectionMatrix();
+};
+
+const buildVirtualWallCloud = (walls) => {
+  const points = [];
+  walls.forEach((wall) => {
+    const dx = wall.x2 - wall.x1;
+    const dy = wall.y2 - wall.y1;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.05));
+    for (let step = 0; step <= steps; step += 1) {
+      const ratio = step / steps;
+      points.push({ x: wall.x1 + dx * ratio, y: wall.y1 + dy * ratio, z: 0.05 });
+    }
+  });
+
+  const pointStep = 12;
+  const buffer = new ArrayBuffer(points.length * pointStep);
+  const view = new DataView(buffer);
+  points.forEach((point, index) => {
+    const offset = index * pointStep;
+    view.setFloat32(offset, point.x, true);
+    view.setFloat32(offset + 4, point.y, true);
+    view.setFloat32(offset + 8, point.z, true);
+  });
+
+  return new ROSLIB.Message({
+    header: { stamp: { sec: 0, nanosec: 0 }, frame_id: "map" },
+    height: 1,
+    width: points.length,
+    fields: [
+      { name: "x", offset: 0, datatype: 7, count: 1 },
+      { name: "y", offset: 4, datatype: 7, count: 1 },
+      { name: "z", offset: 8, datatype: 7, count: 1 },
+    ],
+    is_bigendian: false,
+    point_step: pointStep,
+    row_step: points.length * pointStep,
+    data: Array.from(new Uint8Array(buffer)),
+    is_dense: true,
+  });
+};
 
 function Visualizer() {
   const ros = useContext(RosContext);
   const { topics, fixedFrame, setFixedFrame, availableFrames } = useContext(TopicsContext);
-  const { lidarData, lidarFrameId } = useContext(LidarContext);
+  const { lidarData, lidarFrameId, lidarStamp } = useContext(LidarContext);
   const {
     cameraPosition,
     setCameraPosition,
@@ -43,6 +99,10 @@ function Visualizer() {
   const cameraRef = useRef(null);
   const sceneRef = useRef(null);
   const lidarPointsRef = useRef([]);
+  const virtualWallGroupRef = useRef(null);
+  const virtualWallPublisherRef = useRef(null);
+  const virtualWallsRef = useRef([]);
+  const wallStartRef = useRef(null);
   const [sceneReady, setSceneReady] = useState(false);
   const [positionMarkersReady, setPositionMarkersReady] = useState(0);
   const [rosConnected, setRosConnected] = useState(Boolean(ros?.isConnected));
@@ -80,6 +140,9 @@ function Visualizer() {
   const [pathMode, setPathMode] = useState(false);
   const [pathPoints, setPathPoints] = useState([]);
   const [createWaypointMode, setCreateWaypointMode] = useState(false);
+  const [virtualWallMode, setVirtualWallMode] = useState(false);
+  const [virtualWallMenuOpen, setVirtualWallMenuOpen] = useState(false);
+  const [wallPreview, setWallPreview] = useState(null);
   const [pendingSavedPosition, setPendingSavedPosition] = useState(null);
   const [positionMenuOpen, setPositionMenuOpen] = useState(false);
   const [newPositionName, setNewPositionName] = useState("");
@@ -87,6 +150,16 @@ function Visualizer() {
     try {
       const stored = JSON.parse(localStorage.getItem(SAVED_POSITIONS_KEY) || "[]");
       return Array.isArray(stored) ? stored.filter((point) => point?.id && point?.name && Number.isFinite(point.x) && Number.isFinite(point.y)) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [virtualWalls, setVirtualWalls] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(VIRTUAL_WALLS_KEY) || "[]");
+      return Array.isArray(stored)
+        ? stored.filter((wall) => wall?.id && [wall.x1, wall.y1, wall.x2, wall.y2].every(Number.isFinite))
+        : [];
     } catch {
       return [];
     }
@@ -102,6 +175,33 @@ function Visualizer() {
   useEffect(() => {
     localStorage.setItem(SAVED_POSITIONS_KEY, JSON.stringify(savedPositions));
   }, [savedPositions]);
+
+  virtualWallsRef.current = virtualWalls;
+
+  useEffect(() => {
+    localStorage.setItem(VIRTUAL_WALLS_KEY, JSON.stringify(virtualWalls));
+    virtualWallPublisherRef.current?.publish(buildVirtualWallCloud(virtualWalls));
+  }, [virtualWalls]);
+
+  useEffect(() => {
+    if (!ros) return undefined;
+    const publisher = new ROSLIB.Topic({
+      ros,
+      name: VIRTUAL_WALL_TOPIC,
+      messageType: "sensor_msgs/msg/PointCloud2",
+      queue_size: 1,
+      latch: true,
+    });
+    virtualWallPublisherRef.current = publisher;
+    const publishWalls = () => publisher.publish(buildVirtualWallCloud(virtualWallsRef.current));
+    publishWalls();
+    const publishTimer = window.setInterval(publishWalls, 250);
+    return () => {
+      window.clearInterval(publishTimer);
+      publisher.unadvertise();
+      virtualWallPublisherRef.current = null;
+    };
+  }, [ros]);
 
   useEffect(() => () => {
     if (actionMessageHandlerRef.current && ros?.socket) {
@@ -414,6 +514,49 @@ function Visualizer() {
   }, [odomData]);
 
   useEffect(() => {
+    if (!sceneReady || !sceneRef.current) return undefined;
+    const group = new THREE.Group();
+    const addWall = (wall, preview = false) => {
+      const frameId = wall.frameId || "map";
+      const toViewFrame = (x, y) => {
+        if (normalizeFrameId(frameId) === normalizeFrameId(actionFrame)) return { x, y };
+        return transformPose({ x, y, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }, frameId, actionFrame)?.position;
+      };
+      const start = toViewFrame(wall.x1, wall.y1);
+      const end = toViewFrame(wall.x2, wall.y2);
+      if (!start || !end) return;
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const length = Math.hypot(dx, dy);
+      if (length < 0.03) return;
+      const material = new THREE.MeshBasicMaterial({
+        color: preview ? 0xffa45b : 0xff514d,
+        transparent: preview,
+        opacity: preview ? 0.65 : 0.95,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, 0.09, 0.035), material);
+      mesh.position.set((start.x + end.x) / 2, (start.y + end.y) / 2, 0.075);
+      mesh.rotation.z = Math.atan2(dy, dx);
+      mesh.renderOrder = 8;
+      group.add(mesh);
+    };
+    virtualWalls.forEach((wall) => addWall(wall));
+    if (wallPreview) addWall({ ...wallPreview, frameId: "map" }, true);
+    sceneRef.current.add(group);
+    virtualWallGroupRef.current = group;
+    return () => {
+      sceneRef.current?.remove(group);
+      group.traverse((object) => {
+        object.geometry?.dispose();
+        object.material?.dispose();
+      });
+      if (virtualWallGroupRef.current === group) virtualWallGroupRef.current = null;
+    };
+  }, [actionFrame, sceneReady, transformPose, virtualWalls, wallPreview]);
+
+  useEffect(() => {
     if (!ros || !topics.path) return undefined;
     const pathTopic = new ROSLIB.Topic({
       ros,
@@ -553,9 +696,16 @@ function Visualizer() {
       sourcePose.orientation,
       sourcePose.frameId,
       actionFrame
-    ) || sourcePose;
-    const { x, y, z } = pose.position;
-    const { x: qx, y: qy, z: qz, w: qw } = pose.orientation;
+    );
+    const sameFrame = normalizeFrameId(sourcePose.frameId) === normalizeFrameId(actionFrame);
+    if (!pose && !sameFrame) {
+      mapMesh.visible = false;
+      return;
+    }
+    mapMesh.visible = true;
+    const mapPose = pose || sourcePose;
+    const { x, y, z } = mapPose.position;
+    const { x: qx, y: qy, z: qz, w: qw } = mapPose.orientation;
     mapMesh.position.set(x, y, z - 0.2);
     mapMesh.rotation.z = Math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy ** 2 + qz ** 2));
   }, [actionFrame, mapData, transformPose, transformRevision]);
@@ -564,7 +714,10 @@ function Visualizer() {
   useEffect(() => {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x202728);
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const initialWidth = mountRef.current.clientWidth;
+    const initialHeight = mountRef.current.clientHeight;
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+    updateOrthographicFrustum(camera, initialWidth, initialHeight, INITIAL_CAMERA_DISTANCE);
     cameraRef.current = camera;
     sceneRef.current = scene;
     setSceneReady(true);
@@ -582,8 +735,7 @@ function Visualizer() {
     const handleResize = () => {
       const { clientWidth, clientHeight } = mountRef.current;
       if (!clientWidth || !clientHeight) return;
-      camera.aspect = clientWidth / clientHeight;
-      camera.updateProjectionMatrix();
+      updateOrthographicFrustum(camera, clientWidth, clientHeight, camera.userData.viewDistance || INITIAL_CAMERA_DISTANCE);
       renderer.setSize(clientWidth, clientHeight);
     };
     window.addEventListener("resize", handleResize);
@@ -591,7 +743,8 @@ function Visualizer() {
     resizeObserver.observe(mountRef.current);
 
     const lidarGeometry = new THREE.BufferGeometry();
-    const lidarMaterial = new THREE.PointsMaterial({ color: 0xff0000, size: 0.05 });
+    // Orthographic views treat point size as screen pixels, so keep LiDAR returns visible while zooming.
+    const lidarMaterial = new THREE.PointsMaterial({ color: 0xff0000, size: 4, sizeAttenuation: false });
     const lidarPoints = new THREE.Points(lidarGeometry, lidarMaterial);
     lidarPoints.renderOrder = 10;
     scene.add(lidarPoints);
@@ -624,46 +777,51 @@ function Visualizer() {
   }, []);
 
   useEffect(() => {
-    if (lidarPointsRef.current && lidarData.length > 0) {
-      const sensorPose = lidarFrameId
-        ? transformPose(
-          { x: 0, y: 0, z: 0 },
-          { x: 0, y: 0, z: 0, w: 1 },
-          lidarFrameId,
-          actionFrame
-        )
-        : null;
-      const sensorOrientation = sensorPose
-        ? new THREE.Quaternion(
-          sensorPose.orientation.x,
-          sensorPose.orientation.y,
-          sensorPose.orientation.z,
-          sensorPose.orientation.w
-        )
-        : null;
-      const sensorPosition = sensorPose
-        ? new THREE.Vector3(sensorPose.position.x, sensorPose.position.y, sensorPose.position.z)
-        : new THREE.Vector3();
-      const positions = new Float32Array(lidarData.length * 3);
-      lidarData.forEach((point, index) => {
-        const fixedPoint = new THREE.Vector3(point.x, point.y, point.z);
-        if (sensorOrientation) fixedPoint.applyQuaternion(sensorOrientation);
-        fixedPoint.add(sensorPosition);
-        positions.set([fixedPoint.x, fixedPoint.y, fixedPoint.z + 0.15], index * 3);
-      });
-      lidarPointsRef.current.setAttribute(
-        "position",
-        new THREE.BufferAttribute(positions, 3)
-      );
-      lidarPointsRef.current.computeBoundingSphere();
+    const geometry = lidarPointsRef.current;
+    if (!geometry) return;
+    const sensorOrigin = { x: 0, y: 0, z: 0 };
+    const sensorOrientationPose = { x: 0, y: 0, z: 0, w: 1 };
+    const timestampedSensorPose = lidarFrameId
+      ? transformPose(sensorOrigin, sensorOrientationPose, lidarFrameId, actionFrame, lidarStamp)
+      : null;
+    const sensorPose = timestampedSensorPose
+      || (lidarFrameId && transformPose(sensorOrigin, sensorOrientationPose, lidarFrameId, actionFrame))
+      || (odomData?.position && normalizeFrameId(odomData.frameId) === normalizeFrameId(actionFrame)
+        ? {
+          frameId: actionFrame,
+          position: odomData.position,
+          orientation: odomData.orientation || sensorOrientationPose,
+        }
+        : null);
+    if (!sensorPose || lidarData.length === 0) {
+      geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(0), 3));
+      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);
+      return;
     }
-  }, [actionFrame, lidarData, lidarFrameId, transformPose, transformRevision]);
+    const sensorOrientation = new THREE.Quaternion(
+      sensorPose.orientation.x,
+      sensorPose.orientation.y,
+      sensorPose.orientation.z,
+      sensorPose.orientation.w
+    );
+    const sensorPosition = new THREE.Vector3(sensorPose.position.x, sensorPose.position.y, sensorPose.position.z);
+    const positions = new Float32Array(lidarData.length * 3);
+    lidarData.forEach((point, index) => {
+      const fixedPoint = new THREE.Vector3(point.x, point.y, point.z)
+        .applyQuaternion(sensorOrientation)
+        .add(sensorPosition);
+      positions.set([fixedPoint.x, fixedPoint.y, fixedPoint.z + 0.15], index * 3);
+    });
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.computeBoundingSphere();
+  }, [actionFrame, lidarData, lidarFrameId, lidarStamp, odomData, transformPose, transformRevision]);
 
   useEffect(() => {
     const camera = cameraRef.current;
     if (camera) {
       camera.position.set(cameraPosition.x, cameraPosition.y, cameraDistance);
       camera.rotation.set(0, 0, cameraRotation.z);
+      updateOrthographicFrustum(camera, mountRef.current?.clientWidth, mountRef.current?.clientHeight, cameraDistance);
     }
 
     if (odomData) {
@@ -728,6 +886,53 @@ function Visualizer() {
     return raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
   };
 
+  const startVirtualWallDrawing = () => {
+    if (normalizeFrameId(actionFrame) !== "map") {
+      setGoalStatus("Set the RMW fixed frame to map before drawing a Nav2 virtual wall");
+      setVirtualWallMode(false);
+      return;
+    }
+    const nextMode = !virtualWallMode;
+    setVirtualWallMode(nextMode);
+    setGoPoseMode(false);
+    setInitialPoseMode(false);
+    setPathMode(false);
+    setCreateWaypointMode(false);
+    wallStartRef.current = null;
+    setWallPreview(null);
+    setGoalStatus(nextMode ? "Drag on the map to place a Nav2 virtual wall" : "Virtual wall drawing finished");
+  };
+
+  const clearNav2Costmaps = () => {
+    if (!ros?.isConnected) return;
+    [
+      ["/global_costmap/clear_entirely_global_costmap", "global"],
+      ["/local_costmap/clear_entirely_local_costmap", "local"],
+    ].forEach(([name, label]) => {
+      const service = new ROSLIB.Service({ ros, name, serviceType: "nav2_msgs/srv/ClearEntireCostmap" });
+      service.callService(
+        new ROSLIB.ServiceRequest({}),
+        () => service.dispose?.(),
+        (error) => {
+          console.warn(`Could not clear ${label} costmap after virtual wall edit`, error);
+          service.dispose?.();
+        }
+      );
+    });
+  };
+
+  const deleteVirtualWall = (wallId) => {
+    setVirtualWalls((walls) => walls.filter((wall) => wall.id !== wallId));
+    setGoalStatus("Virtual wall removed; refreshing Nav2 costmaps");
+    window.setTimeout(clearNav2Costmaps, 800);
+  };
+
+  const clearVirtualWalls = () => {
+    setVirtualWalls([]);
+    setGoalStatus("Virtual walls cleared; refreshing Nav2 costmaps");
+    window.setTimeout(clearNav2Costmaps, 800);
+  };
+
   const updateGoalMarker = (start, end) => {
     if (!sceneRef.current) return;
     if (goalMarkerRef.current) {
@@ -754,6 +959,15 @@ function Visualizer() {
   };
 
   const handleCanvasMouseDown = (event) => {
+    if (virtualWallMode) {
+      event.preventDefault();
+      const point = getWorldPoint(event);
+      if (point) {
+        wallStartRef.current = { x: point.x, y: point.y };
+        setWallPreview({ x1: point.x, y1: point.y, x2: point.x, y2: point.y });
+      }
+      return;
+    }
     if (!goPoseMode && !initialPoseMode && !pathMode && !createWaypointMode) {
       if (event.button === 0) {
         const clickPoint = getWorldPoint(event);
@@ -784,6 +998,11 @@ function Visualizer() {
   };
 
   const handleCanvasMouseMove = (event) => {
+    if (virtualWallMode && wallStartRef.current) {
+      const point = getWorldPoint(event);
+      if (point) setWallPreview({ x1: wallStartRef.current.x, y1: wallStartRef.current.y, x2: point.x, y2: point.y });
+      return;
+    }
     if (createWaypointMode) return;
     if ((goPoseMode || initialPoseMode) && goalStartRef.current) {
       const current = getWorldPoint(event);
@@ -794,6 +1013,26 @@ function Visualizer() {
   };
 
   const handleCanvasMouseUp = (event) => {
+    if (virtualWallMode && wallStartRef.current) {
+      const start = wallStartRef.current;
+      const end = getWorldPoint(event);
+      wallStartRef.current = null;
+      setWallPreview(null);
+      if (!end || Math.hypot(end.x - start.x, end.y - start.y) < 0.1) {
+        setGoalStatus("Drag at least 10 cm to create a virtual wall");
+        return;
+      }
+      setVirtualWalls((walls) => [...walls, {
+        id: `virtual-wall-${Date.now()}-${walls.length + 1}`,
+        x1: start.x,
+        y1: start.y,
+        x2: end.x,
+        y2: end.y,
+        frameId: "map",
+      }]);
+      setGoalStatus("Virtual wall added; Nav2 must use the provided costmap config to avoid it");
+      return;
+    }
     if (createWaypointMode) {
       const point = getWorldPoint(event);
       if (point) {
@@ -910,6 +1149,10 @@ function Visualizer() {
   };
 
   const handleCanvasLeave = () => {
+    if (wallStartRef.current) {
+      wallStartRef.current = null;
+      setWallPreview(null);
+    }
     if (goalStartRef.current) {
       goalStartRef.current = null;
       if (goalMarkerRef.current && sceneRef.current) {
@@ -1026,14 +1269,50 @@ function Visualizer() {
         }}
       >
         <header className="visualizer-header">
-          <div className="header-title">
-            <span className="header-kicker">LIVE SESSION</span>
-            <h1>Robot Visualizer</h1>
+          <div className="header-left">
+            <div className="header-title">
+              <span className="header-kicker">LIVE SESSION</span>
+              <h1>Robot Visualizer</h1>
+            </div>
+            <div className="virtual-wall-tool-group">
+              <button type="button" className={`go-pose-button virtual-wall-button${virtualWallMode ? " active" : ""}`} aria-pressed={virtualWallMode} onClick={startVirtualWallDrawing}>
+                <img className="pose-tool-icon" src={wallIconUrl} alt="" aria-hidden="true" />
+                <span className="virtual-wall-button-label">{virtualWallMode ? "Finish Wall" : "Virtual Wall"}</span>
+              </button>
+              <button type="button" className="virtual-wall-menu-toggle" aria-label="Manage virtual walls" aria-expanded={virtualWallMenuOpen} onClick={() => setVirtualWallMenuOpen((open) => !open)}>▾</button>
+              {virtualWallMenuOpen && (
+                <div className="virtual-wall-popover">
+                  <div className="position-menu-heading">
+                    <strong>Virtual walls ({virtualWalls.length})</strong>
+                    <button type="button" aria-label="Close virtual wall menu" onClick={() => setVirtualWallMenuOpen(false)}>×</button>
+                  </div>
+                  <small>Drag on the map to add a wall. Nav2 receives it as a marked obstacle.</small>
+                  {virtualWalls.length > 0 ? (
+                    <div className="virtual-wall-list">
+                      {virtualWalls.map((wall, index) => (
+                        <div className="virtual-wall-row" key={wall.id}>
+                          <span><i aria-hidden="true" />Wall {index + 1}</span>
+                          <button type="button" className="delete-position-button" aria-label={`Delete wall ${index + 1}`} title={`Delete wall ${index + 1}`} onClick={() => deleteVirtualWall(wall.id)}>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 3v7m6-7v7" /></svg>
+                          </button>
+                        </div>
+                      ))}
+                      <button type="button" className="clear-positions-button" onClick={clearVirtualWalls}>Clear all virtual walls</button>
+                    </div>
+                  ) : <small>No virtual walls yet.</small>}
+                  <small className="virtual-wall-nav2-note">The current Nav2 costmaps do not subscribe to virtual walls yet. Stop Nav2, then restart it with this config:</small>
+                  <code className="virtual-wall-launch-command">TURTLEBOT3_MODEL=waffle ros2 launch turtlebot3_navigation2 navigation2.launch.py use_sim_time:=true params_file:=/home/zyme/ros_ws/funviz/src/funviz/nav2_virtual_walls.yaml</code>
+                </div>
+              )}
+            </div>
           </div>
           <div className="header-tools">
-            <button type="button" className={`go-pose-button${initialPoseMode ? " active" : ""}`} aria-pressed={initialPoseMode} onClick={() => { setInitialPoseMode((active) => !active); setGoPoseMode(false); setPathMode(false); setGoalStatus("Drag on the map to set initial position and heading"); }}><img className="pose-tool-icon" src={initialPoseIconUrl} alt="" aria-hidden="true" />{initialPoseMode ? "Cancel start" : "Initial Pose"}</button>
+            <button type="button" className={`go-pose-button${initialPoseMode ? " active" : ""}`} aria-pressed={initialPoseMode} onClick={() => { setInitialPoseMode((active) => !active); setGoPoseMode(false); setPathMode(false); setVirtualWallMode(false); wallStartRef.current = null; setWallPreview(null); setGoalStatus("Drag on the map to set initial position and heading"); }}><img className="pose-tool-icon" src={initialPoseIconUrl} alt="" aria-hidden="true" />{initialPoseMode ? "Cancel start" : "Initial Pose"}</button>
             <div className="position-tool-group">
               <button type="button" className={`go-pose-button create-position-header-button${createWaypointMode ? " active" : ""}`} aria-pressed={createWaypointMode} aria-expanded={positionMenuOpen} onClick={() => {
+                setVirtualWallMode(false);
+                wallStartRef.current = null;
+                setWallPreview(null);
                 const open = !positionMenuOpen;
                 setPositionMenuOpen(open);
                 if (!open && createWaypointMode) {
@@ -1090,7 +1369,7 @@ function Visualizer() {
               )}
             </div>
             <div className="path-tool-group">
-              <button type="button" className={`go-pose-button${pathMode ? " active" : ""}`} aria-pressed={pathMode} onClick={() => { if (pathMode) { setPathMode(false); setGoalStatus("Path drawing finished"); } else { setSubmittedPath(null); setPathPoints([]); setPathMode(true); setGoPoseMode(false); setInitialPoseMode(false); setGoalStatus("Click map locations to add path waypoints"); } }}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />{pathMode ? "Finish path" : "Draw Path"}</button>
+              <button type="button" className={`go-pose-button${pathMode ? " active" : ""}`} aria-pressed={pathMode} onClick={() => { setVirtualWallMode(false); wallStartRef.current = null; setWallPreview(null); if (pathMode) { setPathMode(false); setGoalStatus("Path drawing finished"); } else { setSubmittedPath(null); setPathPoints([]); setPathMode(true); setGoPoseMode(false); setInitialPoseMode(false); setGoalStatus("Click map locations to add path waypoints"); } }}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />{pathMode ? "Finish path" : "Draw Path"}</button>
               {(pathPoints.length >= 2 || activePathGoal) && (
                 <div className="path-options-popover">
                   {!activePathGoal && (
@@ -1126,6 +1405,9 @@ function Visualizer() {
               onClick={() => {
                 setInitialPoseMode(false);
                 setPathMode(false);
+                setVirtualWallMode(false);
+                wallStartRef.current = null;
+                setWallPreview(null);
                 setPathPoints([]);
                 setGoPoseMode((active) => {
                   const nextMode = !active;
@@ -1150,7 +1432,7 @@ function Visualizer() {
           </div>
         </header>
         <div
-          className={`canvas-stage${goPoseMode || initialPoseMode || pathMode || createWaypointMode ? " pose-mode" : ""}`}
+          className={`canvas-stage${goPoseMode || initialPoseMode || pathMode || createWaypointMode || virtualWallMode ? " pose-mode" : ""}`}
           data-camera-distance={cameraDistance}
           data-camera-rotation={cameraRotation.z}
           data-camera-x={cameraPosition.x}
