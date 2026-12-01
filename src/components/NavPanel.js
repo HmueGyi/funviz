@@ -28,7 +28,7 @@ const normalizeMessageType = (type) => {
   return parts.length === 2 ? `${parts[0]}/msg/${parts[1]}` : parts.join("/");
 };
 
-const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData, showTfFrames, setShowTfFrames }) => {
+const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData, showTfFrames, setShowTfFrames, panelWidth, panelOpen, onPanelToggle, onPanelResize }) => {
   const { topics, setTopics, setAvailableFrames } = useContext(TopicsContext);
   const { frameIds = [] } = useContext(TFContext);
   const [connectionState, setConnectionState] = useState("connecting");
@@ -38,6 +38,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData, showTfFra
   const [topicDraft, setTopicDraft] = useState(topics);
   const [availableTopics, setAvailableTopics] = useState([]);
   const [topicDiscoveryState, setTopicDiscoveryState] = useState("idle");
+  const [resizingPanel, setResizingPanel] = useState(false);
 
   const availableFrames = useMemo(() => Array.from(new Set([
     ...frameIds.map(normalizeFrameId),
@@ -126,7 +127,28 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData, showTfFra
   };
 
   return (
-    <aside className="nav-panel" aria-label="Visualizer tools">
+    <aside className={`nav-panel${panelOpen ? "" : " collapsed"}`} style={{ "--nav-panel-width": `${panelWidth}px` }} aria-label="Visualizer tools">
+      <div
+        className="panel-edge-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize navigation panel"
+        onPointerDown={(event) => {
+          if (!panelOpen || event.target.closest("button")) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setResizingPanel(true);
+        }}
+        onPointerMove={(event) => {
+          if (resizingPanel) onPanelResize(Math.max(220, Math.min(460, event.clientX)));
+        }}
+        onPointerUp={() => setResizingPanel(false)}
+        onPointerCancel={() => setResizingPanel(false)}
+      >
+        <span className="panel-resize-grip" aria-hidden="true">⋮</span>
+        <button type="button" aria-label={panelOpen ? "Hide navigation panel" : "Show navigation panel"} onPointerDown={(event) => event.stopPropagation()} onClick={onPanelToggle}>
+          {panelOpen ? "‹" : "›"}
+        </button>
+      </div>
       <div className="panel-brand">
         <span className="brand-mark" aria-hidden="true">FV</span>
         <div>

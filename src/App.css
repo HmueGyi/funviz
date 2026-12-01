@@ -31,7 +31,7 @@
   align-items: center;
   justify-content: space-between;
   min-height: 72px;
-  padding: 0 26px 0 292px;
+  padding: 0 26px 0 calc(var(--nav-panel-width, 266px) + 26px);
   border-bottom: 1px solid rgba(202, 221, 207, 0.16);
   background: rgba(21, 26, 27, 0.94);
 }
@@ -195,7 +195,7 @@
 @media (max-width: 700px) {
   .visualizer-header {
     min-height: 62px;
-    padding: 0 14px 0 220px;
+    padding: 0 14px 0 calc(var(--nav-panel-width, 204px) + 14px);
   }
 
   .header-title {
@@ -218,7 +218,7 @@
 
 @media (max-width: 480px) {
   .visualizer-header {
-    top: 126px;
+    top: var(--mobile-header-offset, 126px);
     min-height: 56px;
     padding: 0 10px;
   }

@@ -44,6 +44,8 @@ function Visualizer() {
   const [sceneReady, setSceneReady] = useState(false);
   const [rosConnected, setRosConnected] = useState(Boolean(ros?.isConnected));
   const [showTfFrames, setShowTfFrames] = useState(false);
+  const [navPanelWidth, setNavPanelWidth] = useState(266);
+  const [navPanelOpen, setNavPanelOpen] = useState(true);
 
   const { mapData } = useContext(MapContext);
   const mapMeshRef = useRef(null);
@@ -754,7 +756,13 @@ function Visualizer() {
       transformRevision={transformRevision}
       showTfFrames={showTfFrames}
     >
-      <div className="App visualizer-shell">
+      <div
+        className="App visualizer-shell"
+        style={{
+          "--nav-panel-width": `${navPanelOpen ? navPanelWidth : 0}px`,
+          "--mobile-header-offset": navPanelOpen ? "126px" : "0px",
+        }}
+      >
         <header className="visualizer-header">
           <div className="header-title">
             <span className="header-kicker">LIVE SESSION</span>
@@ -821,6 +829,10 @@ function Visualizer() {
           odomData={odomData}
           showTfFrames={showTfFrames}
           setShowTfFrames={setShowTfFrames}
+          panelWidth={navPanelWidth}
+          panelOpen={navPanelOpen}
+          onPanelToggle={() => setNavPanelOpen((open) => !open)}
+          onPanelResize={setNavPanelWidth}
         />
         <VirtualJoystick
           ros={ros}
