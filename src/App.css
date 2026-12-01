@@ -72,8 +72,11 @@
 .header-tools {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 18px;
   margin-left: auto;
+  max-width: 72%;
 }
 
 .go-pose-button {
@@ -92,6 +95,18 @@
   font: inherit;
   font-size: 11px;
   font-weight: 600;
+}
+
+.pose-tool-icon {
+  display: block;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  object-fit: contain;
+}
+
+.pose-tool-icon.monochrome-icon {
+  filter: brightness(0) invert(1);
 }
 
 .go-pose-button:hover,
@@ -215,6 +230,7 @@
   .header-tools {
     width: 100%;
     justify-content: flex-end;
+    max-width: none;
     gap: 9px;
   }
 

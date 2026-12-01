@@ -6,16 +6,22 @@ import { TopicsContext } from "../context/TopicsContext";
 import { TFContext } from "../context/TFContext";
 import "./NavPanel.css";
 
-const modes = ["Navigation", "Mapping", "Remapping"];
+const modes = ["Navigation", "Mapping", /* "Remapping" */];
+const modeIcons = { Navigation: require("../icons/navigation.svg").default, Mapping: require("../icons/mapping.svg").default };
 const topicFields = [
   ["map", "Map", "nav_msgs/msg/OccupancyGrid"],
   ["scan", "Laser scan", "sensor_msgs/msg/LaserScan"],
   ["odometry", "Odometry", "nav_msgs/msg/Odometry"],
   ["tf", "TF", "tf2_msgs/TFMessage"],
   ["tfStatic", "TF static", "tf2_msgs/TFMessage"],
+<<<<<<< HEAD
 
 
   ["velocity", "Velocity command", "geometry_msgs/msg/TwistStamped"], // jazzy အတွက် ပြောင်းထားတာ။ humble အတွက်ဆို geometry_msgs/msg/Twist။
+=======
+  ["velocity", "Velocity command", "geometry_msgs/msg/Twist"],
+  ["initialPose", "Initial pose", "geometry_msgs/msg/PoseWithCovarianceStamped"],
+>>>>>>> main
 ];
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
@@ -24,7 +30,7 @@ const normalizeMessageType = (type) => {
   return parts.length === 2 ? `${parts[0]}/msg/${parts[1]}` : parts.join("/");
 };
 
-const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
+const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData, showTfFrames, setShowTfFrames }) => {
   const { topics, setTopics, setAvailableFrames } = useContext(TopicsContext);
   const { frameIds = [] } = useContext(TFContext);
   const [connectionState, setConnectionState] = useState("connecting");
@@ -88,13 +94,9 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
       setAvailableTopics(discoveredTopics);
       setTopicDiscoveryState(`${discoveredTopics.length} topics found`);
     }, (error) => {
-      setTopicDiscoveryState(`Topic discovery failed: ${error}`);
+      setTopicDiscoveryState(`Topic discovery unavailable (requires rosapi): ${error}`);
     });
   }, [ros]);
-
-  useEffect(() => {
-    if (ros?.isConnected) refreshTopics();
-  }, [ros, connectionState, refreshTopics]);
 
   const handleModeSelect = (mode) => {
     if (!ros?.isConnected) {
@@ -144,7 +146,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
           </span>
         </div>
         <nav className="mode-list" aria-label="Operating mode">
-          {modes.map((mode, index) => (
+          {modes.map((mode) => (
             <button
               key={mode}
               className={`mode-button${activeMode === mode ? " active" : ""}`}
@@ -152,7 +154,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
               aria-pressed={activeMode === mode}
               onClick={() => handleModeSelect(mode)}
             >
-              <span className="mode-index">0{index + 1}</span>
+              <img className={`mode-icon${mode === "Navigation" ? " monochrome-icon" : ""}`} src={modeIcons[mode]} alt="" aria-hidden="true" />
               <span>{mode}</span>
               <span className="mode-arrow" aria-hidden="true">&#8599;</span>
             </button>
@@ -162,7 +164,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
 
       <div className={`panel-tools${advancedOpen ? " advanced-open" : ""}`}>
         <Link className="tool-link programming-link" to="/programming">
-          <span className="tool-link-icon" aria-hidden="true">{`</>`}</span>
+          <img className="tool-icon monochrome-icon" src={require("../icons/programming.svg").default} alt="" aria-hidden="true" />
           <span>Programming session</span>
           <span className="tool-link-arrow" aria-hidden="true">&#8599;</span>
         </Link>
@@ -172,12 +174,17 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
           aria-expanded={advancedOpen}
           onClick={() => setAdvancedOpen((open) => !open)}
         >
-          <span className="tool-link-icon advanced-icon" aria-hidden="true">&#9881;</span>
-          <span>Advanced</span>
+          <img className="tool-icon monochrome-icon" src={require("../icons/advanced.svg").default} alt="" aria-hidden="true" />
+          <span>RMW (robot middleware)</span>
           <span className="tool-link-arrow" aria-hidden="true">{advancedOpen ? "−" : "+"}</span>
         </button>
         {advancedOpen && (
           <form className="topic-editor" onSubmit={handleTopicSave}>
+            <button className={`tf-panel-toggle${showTfFrames ? " active" : ""}`} type="button" aria-pressed={showTfFrames} onClick={() => setShowTfFrames((visible) => !visible)}>
+              <img src={require("../icons/tf.svg").default} alt="" aria-hidden="true" />
+              <span>View TF</span>
+              <span className="tf-toggle-state">{showTfFrames ? "On" : "Off"}</span>
+            </button>
             <div className="topic-editor-heading">
               <span>ADVANCED SETTINGS</span>
               <span>ROS FRAME AND TOPICS</span>

@@ -1,26 +1,99 @@
-#FUNVIZ (Fun Visualization)
-#WEB vizualization using react 
+## On Development Project
 
+# $\color{#00c853}{\text{FunViz}}$
 
-- go to your workspace
+FunViz သည် ROS 2 robot data များကို browser ထဲတွင် 2D/3D ပုံဖော်ပြသည့် React application ဖြစ်သည်။ `rosbridge_server` မှတစ်ဆင့် ROS 2 နှင့် WebSocket ချိတ်ဆက်ပြီး map၊ LiDAR၊ odometry နှင့် TF data များကို လက်ခံသည်။
+
+## $\color{red}{\text{လိုအပ်ချက်များ}}$
+
+- Node.js နှင့် npm
+- ROS 2 ပါဝင်သော environment
+- ROS 2 workspace ထဲတွင် `rosbridge_server` package တပ်ဆင်ထားခြင်း
+- Data ကြည့်ရန် ROS topics များ ထုတ်လွှင့်နေသော robot သို့မဟုတ် simulator
+
+## $\color{red}{\text{စတင်အသုံးပြုခြင်း}}$
+
+Terminal တစ်ခုတွင် project directory ထဲမှ web application ကို စတင်ပါ။
+
 ```
+$your_ws
+```
+
+```bash
+# // cd /home/zyme/ros_ws/funviz/src/funviz
 npm install
-```
-
-- run webserver 
-```
 npm start
 ```
 
-- run websocket rosbridge_server
+Browser တွင် `http://localhost:3000` ကို ဖွင့်ပါ။
 
-```
+ROS 2 environment ကို source လုပ်ထားသော အခြား terminal တစ်ခုတွင် WebSocket server ကို စတင်ပါ။
+
+```bash
 ros2 launch rosbridge_server rosbridge_websocket_launch.xml
 ```
 
--#TODO
+ပုံမှန်အားဖြင့် app သည် လက်ရှိ host ၏ port `9090` ကို အသုံးပြုပြီး `ws://<host>:9090` သို့ ချိတ်ဆက်သည်။ Browser နှင့် ROS bridge သည် စက်မတူပါက bridge host နှင့် port ကို မှန်ကန်စွာ ရောက်ရှိနိုင်ကြောင်း စစ်ဆေးပါ။ URL ကို သတ်မှတ်လိုပါက project root တွင် `.env.local` ဖိုင်ဖန်တီးပြီး အောက်ပါအတိုင်း ထည့်ပါ။
 
--   to adjust tf_position and camera,animation 
--   to build odom,map pos
--   to change quaternion to euler in camera (odom_data)
--   to adjust grid helper position 
+```dotenv
+REACT_APP_ROSBRIDGE_URL=ws://192.168.1.20:9090
+```
+
+URL ထဲက `192.168.1.20` ကို သင့် rosbridge server ၏ host ဖြင့် အစားထိုးပါ။ `.env.local` ပြင်ဆင်ပြီးနောက် `npm start` ကို ပြန်စတင်ပါ။
+
+## $\color{red}{\text{လုပ်ဆောင်ချက်များ}}$
+
+- ROS 2 map၊ LiDAR point cloud၊ odometry နှင့် TF frame များကို visualizer ထဲတွင် ပြသသည်။
+- Mouse ဖြင့် drag လုပ်၍ မြင်ကွင်းကို လှည့်နိုင်ပြီး scroll လုပ်၍ zoom ပြုလုပ်နိုင်သည်။ Touchscreen တွင် လက်တစ်ချောင်းဖြင့် လှည့်ခြင်း၊ လက်နှစ်ချောင်းဖြင့် zoom နှင့် လက်သုံးချောင်းဖြင့် pan ပြုလုပ်နိုင်သည်။
+- `Go Pose` ကို ရွေးပြီး map ပေါ်တွင် drag လုပ်ကာ နေရာနှင့် ဦးတည်ရာ သတ်မှတ်၍ `/navigate_to_pose` action သို့ပို့နိုင်သည်။ Nav2 နှင့် rosbridge action support လိုအပ်သည်။
+- ဘယ်ဘက် panel မှ `Navigation`, `Mapping`, `Remapping` mode များကို `/change_mode` topic သို့ တောင်းဆိုနိုင်သည်။ ထို mode များကို လက်ခံကိုင်တွယ်ပေးမည့် ROS node သည် သီးခြားလိုအပ်သည်။
+- Virtual joystick ဖြင့် `geometry_msgs/msg/Twist` command များကို ထုတ်လွှင့်နိုင်သည်။ အသုံးမပြုမီ velocity topic နှင့် robot ကိုက်ညီကြောင်း စစ်ဆေးပါ။
+- `Programming session` တွင် JavaScript canvas sketch နှင့် ESP32 Arduino code ရေးသား၊ browser ထဲတွင် သိမ်းဆည်း၊ `.js` သို့မဟုတ် `.ino` ဖိုင်အဖြစ် download လုပ်နိုင်သည်။
+
+## $\color{red}{\text{ROS topic များ}}$
+
+မူလ topic အမည်များမှာ အောက်ပါအတိုင်းဖြစ်သည်။
+
+| အသုံးပြုမှု | မူလ topic | Message type |
+|---|---|---|
+| Map | `/map` | `nav_msgs/msg/OccupancyGrid` |
+| LiDAR scan | `/scan` | `sensor_msgs/msg/LaserScan` |
+| Odometry | `/odom` | `nav_msgs/msg/Odometry` |
+| TF | `/tf` | `tf2_msgs/TFMessage` |
+| Static TF | `/tf_static` | `tf2_msgs/TFMessage` |
+| Velocity command | `/cmd_vel` | `geometry_msgs/msg/Twist` |
+| Initial pose | `/initialpose` | `geometry_msgs/msg/PoseWithCovarianceStamped` |
+
+`Advanced` ကိုဖွင့်ပြီး fixed frame နှင့် topic များကို ပြင်နိုင်သည်။ `Refresh available topics` ဖြင့် ROS မှ ရရှိနိုင်သော topic များကို ရှာဖွေပြီး `Apply topics` ဖြင့် အသုံးပြုမည့် topic များ သတ်မှတ်ပါ။ ရွေးချယ်မှုများကို browser `localStorage` ထဲတွင် သိမ်းထားသည်။
+
+`Go Pose` ဖြင့် `/navigate_to_pose` သို့ goal ပို့နိုင်ပြီး `Initial Pose` ဖြင့် map ပေါ် drag လုပ်ကာ သတ်မှတ်ထားသော initial pose topic သို့ pose ပို့နိုင်သည်။ `Draw Path` တွင် map ပေါ် waypoint များနှိပ်ထည့်ပြီး `Send Path` ကိုနှိပ်ပါက `/follow_waypoints` action သို့ပို့သည်။
+
+## $\color{red}{\text{အသုံးဝင်သော command များ}}$
+
+```bash
+# Development server
+npm start
+
+# Production build
+npm run build
+
+# Test runner
+npm test
+```
+
+## $\color{red}{\text{အခက်အခဲဖြေရှင်းခြင်း}}$
+
+- `DISCONNECTED` ပြနေပါက `rosbridge_websocket` စတင်ထားခြင်း၊ host/port မှန်ကန်ခြင်းနှင့် browser မှ server သို့ network ချိတ်ဆက်နိုင်ခြင်းကို စစ်ဆေးပါ။
+- `WAITING FOR MAP` ပြနေပါက `Advanced` ထဲရှိ map topic ကို စစ်ဆေးပြီး ထို topic တွင် `nav_msgs/msg/OccupancyGrid` ထုတ်လွှင့်နေကြောင်း အတည်ပြုပါ။
+- Map နှင့် robot frame များ တစ်နေရာတည်း မပေါ်ပါက `Fixed frame`၊ `/tf`၊ `/tf_static` နှင့် odometry topic များ မှန်ကန်ကြောင်း စစ်ဆေးပါ။
+- Joystick command များသည် robot ကို ရွေ့စေနိုင်သည်။ လက်တွေ့ robot နှင့် ချိတ်မီ velocity topic ကို စစ်ဆေးပြီး လုံခြုံသော စမ်းသပ်ပတ်ဝန်းကျင်တွင်သာ အသုံးပြုပါ။
+
+
+
+References:
+- [package.json](./package.json)
+- [ROS bridge connection](./src/context/RosContext.js)
+- [Default ROS topics](./src/context/TopicsContext.js)
+- [Visualizer and navigation controls](./src/App.js)
+- [Operating modes and topic settings](./src/components/NavPanel.js)
+- [Programming session](./src/pages/ProgrammingSession.js)

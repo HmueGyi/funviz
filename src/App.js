@@ -1,5 +1,5 @@
 import './App.css';
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import NavPanel from "./components/NavPanel";
 import { RosContext } from "./context/RosContext";
@@ -14,6 +14,9 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import ProgrammingSession from "./pages/ProgrammingSession";
 
 import * as THREE from "three";
+import ROSLIB from "roslib";
+import robotIconUrl from "./icons/robot.svg";
+import initialPoseIconUrl from "./icons/init_pose.svg";
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
 
@@ -40,6 +43,7 @@ function Visualizer() {
   const lidarPointsRef = useRef([]);
   const [sceneReady, setSceneReady] = useState(false);
   const [rosConnected, setRosConnected] = useState(Boolean(ros?.isConnected));
+  const [showTfFrames, setShowTfFrames] = useState(false);
 
   const { mapData } = useContext(MapContext);
   const mapMeshRef = useRef(null);
@@ -52,6 +56,9 @@ function Visualizer() {
 
   const goalStartRef = useRef(null);
   const goalMarkerRef = useRef(null);
+  const robotMarkerRef = useRef(null);
+  const robotPoseRef = useRef(null);
+  const poseMarkerTargetRef = useRef(null);
   const actionMessageHandlerRef = useRef(null);
   const pinchDistanceRef = useRef(null);
   const lastTouchPositionRef = useRef(null);
@@ -60,6 +67,9 @@ function Visualizer() {
   const userMovedCameraRef = useRef(false);
   const lastCenteredFrameRef = useRef(null);
   const [goPoseMode, setGoPoseMode] = useState(false);
+  const [initialPoseMode, setInitialPoseMode] = useState(false);
+  const [pathMode, setPathMode] = useState(false);
+  const [pathPoints, setPathPoints] = useState([]);
   const [goalStatus, setGoalStatus] = useState("");
 
   useEffect(() => () => {
@@ -67,6 +77,89 @@ function Visualizer() {
       ros.socket.removeEventListener("message", actionMessageHandlerRef.current);
     }
   }, [ros]);
+
+  const clearGoalMarker = useCallback(() => {
+    if (!goalMarkerRef.current || !sceneRef.current) return;
+    sceneRef.current.remove(goalMarkerRef.current);
+    goalMarkerRef.current.traverse((object) => {
+      object.geometry?.dispose();
+      object.material?.dispose();
+    });
+    goalMarkerRef.current = null;
+    poseMarkerTargetRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    const target = poseMarkerTargetRef.current;
+    if (target && odomData?.position
+      && Math.hypot(odomData.position.x - target.x, odomData.position.y - target.y) <= 0.25) {
+      clearGoalMarker();
+    }
+  }, [clearGoalMarker, odomData]);
+
+  useEffect(() => {
+    if (!sceneRef.current || pathPoints.length === 0) return undefined;
+    const points = pathPoints.map(({ x, y }) => new THREE.Vector3(x, y, 0.24));
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0x62cbe8, linewidth: 2 }));
+    const markers = points.map((point) => {
+      const marker = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0x62cbe8 }));
+      marker.position.copy(point);
+      sceneRef.current.add(marker);
+      return marker;
+    });
+    sceneRef.current.add(line);
+    return () => {
+      sceneRef.current?.remove(line);
+      line.geometry.dispose();
+      line.material.dispose();
+      markers.forEach((marker) => {
+        sceneRef.current?.remove(marker);
+        marker.geometry.dispose();
+        marker.material.dispose();
+      });
+    };
+  }, [pathPoints, sceneReady]);
+
+  useEffect(() => {
+    if (!sceneReady || !sceneRef.current) return undefined;
+    const loader = new THREE.TextureLoader();
+    loader.load(robotIconUrl, (texture) => {
+      const marker = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.55, 0.55),
+        new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+      );
+      marker.position.z = 0.18;
+      marker.renderOrder = 15;
+      robotMarkerRef.current = marker;
+      sceneRef.current?.add(marker);
+      if (robotPoseRef.current) {
+        marker.position.set(robotPoseRef.current.position.x, robotPoseRef.current.position.y, 0.18);
+        marker.rotation.z = robotPoseRef.current.yaw - Math.PI / 2;
+      }
+    });
+    return () => {
+      if (robotMarkerRef.current) {
+        sceneRef.current?.remove(robotMarkerRef.current);
+        robotMarkerRef.current.geometry.dispose();
+        robotMarkerRef.current.material.map?.dispose();
+        robotMarkerRef.current.material.dispose();
+        robotMarkerRef.current = null;
+      }
+    };
+  }, [sceneReady]);
+
+  useEffect(() => {
+    if (!odomData?.position || !odomData?.orientation) return;
+    const { x, y, z, w } = odomData.orientation;
+    const yaw = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+    robotPoseRef.current = { position: odomData.position, yaw };
+    if (robotMarkerRef.current) {
+      robotMarkerRef.current.position.set(odomData.position.x, odomData.position.y, 0.18);
+      // The SVG points up (+Y), while ROS yaw zero points along +X.
+      robotMarkerRef.current.rotation.z = yaw - Math.PI / 2;
+    }
+  }, [odomData]);
 
   useEffect(() => {
     if (!ros) {
@@ -363,18 +456,19 @@ function Visualizer() {
   };
 
   const handleCanvasMouseDown = (event) => {
-    if (!goPoseMode) {
+    if (!goPoseMode && !initialPoseMode && !pathMode) {
       userMovedCameraRef.current = true;
       startDrag(event);
       return;
     }
     event.preventDefault();
+    if (pathMode) return;
     goalStartRef.current = getWorldPoint(event);
     if (goalStartRef.current) updateGoalMarker(goalStartRef.current, goalStartRef.current);
   };
 
   const handleCanvasMouseMove = (event) => {
-    if (goPoseMode && goalStartRef.current) {
+    if ((goPoseMode || initialPoseMode) && goalStartRef.current) {
       const current = getWorldPoint(event);
       if (current) updateGoalMarker(goalStartRef.current, current);
       return;
@@ -383,6 +477,26 @@ function Visualizer() {
   };
 
   const handleCanvasMouseUp = (event) => {
+    if (pathMode) {
+      const point = getWorldPoint(event);
+      if (point) setPathPoints((points) => [...points, { x: point.x, y: point.y }]);
+      return;
+    }
+    if (initialPoseMode && goalStartRef.current) {
+      const start = goalStartRef.current;
+      const end = getWorldPoint(event);
+      goalStartRef.current = null;
+      if (!end || !ros?.isConnected) { setGoalStatus("ROS connection unavailable"); return; }
+      const yaw = Math.atan2(end.y - start.y, end.x - start.x);
+      const publisher = new ROSLIB.Topic({ ros, name: topics.initialPose, messageType: "geometry_msgs/msg/PoseWithCovarianceStamped" });
+      publisher.publish(new ROSLIB.Message({ header: { stamp: { sec: 0, nanosec: 0 }, frame_id: actionFrame }, pose: { pose: { position: { x: start.x, y: start.y, z: 0 }, orientation: { x: 0, y: 0, z: Math.sin(yaw / 2), w: Math.cos(yaw / 2) } }, covariance: Array(36).fill(0) } }));
+      publisher.unadvertise();
+      poseMarkerTargetRef.current = { x: start.x, y: start.y };
+      if (odomData?.position && Math.hypot(odomData.position.x - start.x, odomData.position.y - start.y) <= 0.25) clearGoalMarker();
+      setGoalStatus(`Initial pose published to ${topics.initialPose}`);
+      setInitialPoseMode(false);
+      return;
+    }
     if (!goPoseMode || !goalStartRef.current) {
       endDrag();
       return;
@@ -399,6 +513,8 @@ function Visualizer() {
     }
 
     const yaw = Math.atan2(end.y - start.y, end.x - start.x);
+    poseMarkerTargetRef.current = { x: start.x, y: start.y };
+    if (odomData?.position && Math.hypot(odomData.position.x - start.x, odomData.position.y - start.y) <= 0.25) clearGoalMarker();
     const socket = ros.socket;
     if (!socket?.addEventListener) {
       setGoalStatus("ROS connection does not support action goals");
@@ -428,6 +544,7 @@ function Visualizer() {
         actionMessageHandlerRef.current = null;
         if (message.result && message.status === 4) {
           setGoalStatus("Navigation succeeded");
+          clearGoalMarker();
         } else if (message.result && message.status === 5) {
           setGoalStatus("Navigation canceled");
         } else {
@@ -464,16 +581,27 @@ function Visualizer() {
     });
   };
 
+  const submitPath = () => {
+    if (pathPoints.length < 2) { setGoalStatus("Draw at least two path points"); return; }
+    if (!ros?.isConnected) { setGoalStatus("ROS connection unavailable"); return; }
+    if (!ros.socket?.addEventListener) { setGoalStatus("ROS connection does not support action goals"); return; }
+    const poses = pathPoints.map((point, index) => {
+      const next = pathPoints[index + 1] || point;
+      const previous = pathPoints[index - 1] || point;
+      const yaw = Math.atan2(next.y - previous.y, next.x - previous.x);
+      return { header: { stamp: { sec: 0, nanosec: 0 }, frame_id: actionFrame }, pose: { position: { x: point.x, y: point.y, z: 0 }, orientation: { x: 0, y: 0, z: Math.sin(yaw / 2), w: Math.cos(yaw / 2) } } };
+    });
+    ros.callOnConnection({ op: "send_action_goal", id: `funviz-path-${Date.now()}`, action: "/follow_waypoints", action_type: "nav2_msgs/action/FollowWaypoints", args: { poses }, feedback: true });
+    setGoalStatus(`Path with ${poses.length} waypoints submitted`);
+    setPathPoints([]);
+    setPathMode(false);
+  };
+
   const handleCanvasLeave = () => {
     if (goalStartRef.current) {
       goalStartRef.current = null;
       if (goalMarkerRef.current && sceneRef.current) {
-        sceneRef.current.remove(goalMarkerRef.current);
-        goalMarkerRef.current.traverse((object) => {
-          object.geometry?.dispose();
-          object.material?.dispose();
-        });
-        goalMarkerRef.current = null;
+        clearGoalMarker();
       }
     }
     endDrag();
@@ -576,6 +704,7 @@ function Visualizer() {
       fixedFrame={actionFrame}
       transformPose={transformPose}
       transformRevision={transformRevision}
+      showTfFrames={showTfFrames}
     >
       <div className="App visualizer-shell">
         <header className="visualizer-header">
@@ -584,11 +713,17 @@ function Visualizer() {
             <h1>Robot Visualizer</h1>
           </div>
           <div className="header-tools">
+            <button type="button" className={`go-pose-button${initialPoseMode ? " active" : ""}`} aria-pressed={initialPoseMode} onClick={() => { setInitialPoseMode((active) => !active); setGoPoseMode(false); setPathMode(false); setGoalStatus("Drag on the map to set initial position and heading"); }}><img className="pose-tool-icon" src={initialPoseIconUrl} alt="" aria-hidden="true" />{initialPoseMode ? "Cancel start" : "Initial Pose"}</button>
+            <button type="button" className={`go-pose-button${pathMode ? " active" : ""}`} aria-pressed={pathMode} onClick={() => { setPathMode((active) => !active); setGoPoseMode(false); setInitialPoseMode(false); setPathPoints([]); setGoalStatus("Click map locations to add path waypoints"); }}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />{pathMode ? "Finish path" : "Draw Path"}</button>
+            {pathPoints.length > 0 && <button type="button" className="go-pose-button" onClick={submitPath}><img className="pose-tool-icon monochrome-icon" src={require("./icons/path.svg").default} alt="" aria-hidden="true" />Send Path ({pathPoints.length})</button>}
             <button
               type="button"
               className={`go-pose-button${goPoseMode ? " active" : ""}`}
               aria-pressed={goPoseMode}
               onClick={() => {
+                setInitialPoseMode(false);
+                setPathMode(false);
+                setPathPoints([]);
                 setGoPoseMode((active) => {
                   const nextMode = !active;
                   setGoalStatus(nextMode ? "Drag on the map to set position and heading" : "Pose selection cancelled");
@@ -612,7 +747,7 @@ function Visualizer() {
           </div>
         </header>
         <div
-          className={`canvas-stage${goPoseMode ? " pose-mode" : ""}`}
+          className={`canvas-stage${goPoseMode || initialPoseMode || pathMode ? " pose-mode" : ""}`}
           data-camera-distance={cameraDistance}
           data-camera-rotation={cameraRotation.z}
           data-camera-x={cameraPosition.x}
@@ -636,6 +771,8 @@ function Visualizer() {
           setFixedFrame={setFixedFrame}
           mapData={mapData}
           odomData={odomData}
+          showTfFrames={showTfFrames}
+          setShowTfFrames={setShowTfFrames}
         />
         <VirtualJoystick
           ros={ros}
