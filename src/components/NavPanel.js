@@ -6,7 +6,8 @@ import { TopicsContext } from "../context/TopicsContext";
 import { TFContext } from "../context/TFContext";
 import "./NavPanel.css";
 
-const modes = ["Navigation", "Mapping", "Remapping"];
+const modes = ["Navigation", "Mapping", /* "Remapping" */];
+const modeIcons = { Navigation: require("../icons/navigation.svg").default, Mapping: require("../icons/mapping.svg").default };
 const topicFields = [
   ["map", "Map", "nav_msgs/msg/OccupancyGrid"],
   ["scan", "Laser scan", "sensor_msgs/msg/LaserScan"],
@@ -14,6 +15,7 @@ const topicFields = [
   ["tf", "TF", "tf2_msgs/TFMessage"],
   ["tfStatic", "TF static", "tf2_msgs/TFMessage"],
   ["velocity", "Velocity command", "geometry_msgs/msg/Twist"],
+  ["initialPose", "Initial pose", "geometry_msgs/msg/PoseWithCovarianceStamped"],
 ];
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
@@ -142,7 +144,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
           </span>
         </div>
         <nav className="mode-list" aria-label="Operating mode">
-          {modes.map((mode, index) => (
+          {modes.map((mode) => (
             <button
               key={mode}
               className={`mode-button${activeMode === mode ? " active" : ""}`}
@@ -150,7 +152,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
               aria-pressed={activeMode === mode}
               onClick={() => handleModeSelect(mode)}
             >
-              <span className="mode-index">0{index + 1}</span>
+              <img className={`mode-icon${mode === "Navigation" ? " monochrome-icon" : ""}`} src={modeIcons[mode]} alt="" aria-hidden="true" />
               <span>{mode}</span>
               <span className="mode-arrow" aria-hidden="true">&#8599;</span>
             </button>
@@ -160,7 +162,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
 
       <div className={`panel-tools${advancedOpen ? " advanced-open" : ""}`}>
         <Link className="tool-link programming-link" to="/programming">
-          <span className="tool-link-icon" aria-hidden="true">{`</>`}</span>
+          <img className="tool-icon monochrome-icon" src={require("../icons/programming.svg").default} alt="" aria-hidden="true" />
           <span>Programming session</span>
           <span className="tool-link-arrow" aria-hidden="true">&#8599;</span>
         </Link>
@@ -170,7 +172,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData }) => {
           aria-expanded={advancedOpen}
           onClick={() => setAdvancedOpen((open) => !open)}
         >
-          <span className="tool-link-icon advanced-icon" aria-hidden="true">&#9881;</span>
+          <img className="tool-icon monochrome-icon" src={require("../icons/advanced.svg").default} alt="" aria-hidden="true" />
           <span>Advanced</span>
           <span className="tool-link-arrow" aria-hidden="true">{advancedOpen ? "−" : "+"}</span>
         </button>
