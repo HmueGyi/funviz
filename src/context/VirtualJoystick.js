@@ -2,6 +2,9 @@ import React, { useEffect, useRef } from "react";
 import nipplejs from "nipplejs";
 import ROSLIB from "roslib";
 
+const MAX_LINEAR_SPEED = 0.15; // m/s at full joystick deflection
+const MAX_ANGULAR_SPEED = 0.5; // rad/s at full joystick deflection
+
 const VirtualJoystick = ({ ros, velocityTopic = "/cmd_vel" }) => {
   const joystickRef = useRef();
   const cmdVelTopic = useRef(null);
@@ -36,8 +39,8 @@ const VirtualJoystick = ({ ros, velocityTopic = "/cmd_vel" }) => {
     joystick.on("move", (evt, data) => {
       if (data.vector) {
         if (!cmdVelTopic.current) return;
-        const linear = parseFloat(data.vector.y.toFixed(2)); // Forward/Backward
-        const angular = parseFloat(data.vector.x.toFixed(2)); // Left/Right
+        const linear = parseFloat((data.vector.y * MAX_LINEAR_SPEED).toFixed(2)); // Forward/Backward
+        const angular = parseFloat((data.vector.x * MAX_ANGULAR_SPEED).toFixed(2)); // Left/Right
         const inverse_angular = -angular;
 
         // Create and publish the Twist message

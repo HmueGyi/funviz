@@ -20,6 +20,7 @@ const topicFields = [
 
   ["initialPose", "Initial pose", "geometry_msgs/msg/PoseWithCovarianceStamped"],
   ["path", "Navigation path", "nav_msgs/msg/Path"],
+  ["camera", "Camera image", "sensor_msgs/msg/CompressedImage"],
 ];
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");

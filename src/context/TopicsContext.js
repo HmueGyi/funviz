@@ -12,6 +12,7 @@ export const DEFAULT_TOPICS = {
   velocity: "/cmd_vel",
   initialPose: "/initialpose",
   path: "/plan",
+  camera: "/camera/image_raw/compressed",
 };
 
 export const TopicsContext = createContext({

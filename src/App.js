@@ -19,13 +19,16 @@ import robotIconUrl from "./icons/robot.svg";
 import initialPoseIconUrl from "./icons/init_pose.svg";
 import positionMarkerIconUrl from "./icons/position_marker.svg";
 import wallIconUrl from "./icons/wall.svg";
+import cameraIconUrl from "./icons/camera.svg";
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
 const SAVED_POSITIONS_KEY = "funviz.savedPositions";
 const VIRTUAL_WALLS_KEY = "funviz.virtualWalls";
-const VIRTUAL_WALL_TOPIC = "/funviz/virtual_wall_points";
+const KEEPOUT_MASK_TOPIC = "/funviz/keepout_mask";
+const COSTMAP_FILTER_INFO_TOPIC = "/funviz/costmap_filter_info";
 const CAMERA_FOV = 75;
 const INITIAL_CAMERA_DISTANCE = 8;
+const KEEPOUT_WALL_RADIUS = 0.25;
 
 const updateOrthographicFrustum = (camera, width, height, distance) => {
   if (!width || !height) return;
@@ -39,42 +42,56 @@ const updateOrthographicFrustum = (camera, width, height, distance) => {
   camera.updateProjectionMatrix();
 };
 
-const buildVirtualWallCloud = (walls) => {
-  const points = [];
+const buildKeepoutMask = (mapData, walls) => {
+  if (!mapData?.info?.width || !mapData?.info?.height || !mapData?.info?.resolution) return null;
+  const { width, height, resolution, origin } = mapData.info;
+  const mask = new Array(width * height).fill(0);
+  const originPosition = origin?.position || { x: 0, y: 0 };
+  const originOrientation = origin?.orientation || { x: 0, y: 0, z: 0, w: 1 };
+  const mapYaw = Math.atan2(
+    2 * (originOrientation.w * originOrientation.z + originOrientation.x * originOrientation.y),
+    1 - 2 * (originOrientation.y ** 2 + originOrientation.z ** 2)
+  );
+  const cosYaw = Math.cos(mapYaw);
+  const sinYaw = Math.sin(mapYaw);
+  const worldToMap = (x, y) => {
+    const dx = x - originPosition.x;
+    const dy = y - originPosition.y;
+    return {
+      x: (cosYaw * dx + sinYaw * dy) / resolution,
+      y: (-sinYaw * dx + cosYaw * dy) / resolution,
+    };
+  };
+  const wallRadius = KEEPOUT_WALL_RADIUS;
+  const cellRadius = Math.ceil(wallRadius / resolution) + 1;
+
   walls.forEach((wall) => {
-    const dx = wall.x2 - wall.x1;
-    const dy = wall.y2 - wall.y1;
-    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.05));
-    for (let step = 0; step <= steps; step += 1) {
-      const ratio = step / steps;
-      points.push({ x: wall.x1 + dx * ratio, y: wall.y1 + dy * ratio, z: 0.05 });
+    const start = worldToMap(wall.x1, wall.y1);
+    const end = worldToMap(wall.x2, wall.y2);
+    const minX = Math.max(0, Math.floor(Math.min(start.x, end.x)) - cellRadius);
+    const maxX = Math.min(width - 1, Math.ceil(Math.max(start.x, end.x)) + cellRadius);
+    const minY = Math.max(0, Math.floor(Math.min(start.y, end.y)) - cellRadius);
+    const maxY = Math.min(height - 1, Math.ceil(Math.max(start.y, end.y)) + cellRadius);
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const segmentLengthSquared = dx * dx + dy * dy;
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        const px = x + 0.5;
+        const py = y + 0.5;
+        const projection = segmentLengthSquared === 0
+          ? 0
+          : Math.max(0, Math.min(1, ((px - start.x) * dx + (py - start.y) * dy) / segmentLengthSquared));
+        const distance = Math.hypot(px - (start.x + projection * dx), py - (start.y + projection * dy)) * resolution;
+        if (distance <= wallRadius) mask[y * width + x] = 100;
+      }
     }
   });
 
-  const pointStep = 12;
-  const buffer = new ArrayBuffer(points.length * pointStep);
-  const view = new DataView(buffer);
-  points.forEach((point, index) => {
-    const offset = index * pointStep;
-    view.setFloat32(offset, point.x, true);
-    view.setFloat32(offset + 4, point.y, true);
-    view.setFloat32(offset + 8, point.z, true);
-  });
-
   return new ROSLIB.Message({
-    header: { stamp: { sec: 0, nanosec: 0 }, frame_id: "map" },
-    height: 1,
-    width: points.length,
-    fields: [
-      { name: "x", offset: 0, datatype: 7, count: 1 },
-      { name: "y", offset: 4, datatype: 7, count: 1 },
-      { name: "z", offset: 8, datatype: 7, count: 1 },
-    ],
-    is_bigendian: false,
-    point_step: pointStep,
-    row_step: points.length * pointStep,
-    data: Array.from(new Uint8Array(buffer)),
-    is_dense: true,
+    header: { stamp: { sec: 0, nanosec: 0 }, frame_id: mapData.header?.frame_id || "map" },
+    info: mapData.info,
+    data: mask,
   });
 };
 
@@ -100,8 +117,10 @@ function Visualizer() {
   const sceneRef = useRef(null);
   const lidarPointsRef = useRef([]);
   const virtualWallGroupRef = useRef(null);
-  const virtualWallPublisherRef = useRef(null);
+  const keepoutMaskPublisherRef = useRef(null);
+  const costmapFilterInfoPublisherRef = useRef(null);
   const virtualWallsRef = useRef([]);
+  const mapDataRef = useRef(null);
   const wallStartRef = useRef(null);
   const [sceneReady, setSceneReady] = useState(false);
   const [positionMarkersReady, setPositionMarkersReady] = useState(0);
@@ -171,37 +190,82 @@ function Visualizer() {
   const [pathCancelRequested, setPathCancelRequested] = useState(false);
   const [navigationPath, setNavigationPath] = useState(null);
   const [goalStatus, setGoalStatus] = useState("");
+  const [cameraPreviewOpen, setCameraPreviewOpen] = useState(false);
+  const [cameraImage, setCameraImage] = useState("");
+
+  useEffect(() => {
+    setCameraImage("");
+    if (!cameraPreviewOpen || !ros?.isConnected || !topics.camera) return undefined;
+
+    const imageTopic = new ROSLIB.Topic({
+      ros,
+      name: topics.camera,
+      messageType: "sensor_msgs/msg/CompressedImage",
+      throttle_rate: 100,
+      queue_length: 1,
+    });
+    const handleCameraImage = (message) => {
+      if (!message?.data) return;
+      if (message.data.startsWith?.("data:")) {
+        setCameraImage(message.data);
+        return;
+      }
+      const format = (message.format || "jpeg").toLowerCase();
+      const mimeType = format.includes("png") ? "image/png" : format.includes("webp") ? "image/webp" : "image/jpeg";
+      setCameraImage(`data:${mimeType};base64,${message.data}`);
+    };
+
+    imageTopic.subscribe(handleCameraImage);
+    return () => imageTopic.unsubscribe(handleCameraImage);
+  }, [cameraPreviewOpen, ros, topics.camera]);
 
   useEffect(() => {
     localStorage.setItem(SAVED_POSITIONS_KEY, JSON.stringify(savedPositions));
   }, [savedPositions]);
 
   virtualWallsRef.current = virtualWalls;
-
-  useEffect(() => {
-    localStorage.setItem(VIRTUAL_WALLS_KEY, JSON.stringify(virtualWalls));
-    virtualWallPublisherRef.current?.publish(buildVirtualWallCloud(virtualWalls));
-  }, [virtualWalls]);
+  mapDataRef.current = mapData;
 
   useEffect(() => {
     if (!ros) return undefined;
-    const publisher = new ROSLIB.Topic({
+    const maskPublisher = new ROSLIB.Topic({
       ros,
-      name: VIRTUAL_WALL_TOPIC,
-      messageType: "sensor_msgs/msg/PointCloud2",
+      name: KEEPOUT_MASK_TOPIC,
+      messageType: "nav_msgs/msg/OccupancyGrid",
       queue_size: 1,
       latch: true,
     });
-    virtualWallPublisherRef.current = publisher;
-    const publishWalls = () => publisher.publish(buildVirtualWallCloud(virtualWallsRef.current));
-    publishWalls();
-    const publishTimer = window.setInterval(publishWalls, 250);
+    const infoPublisher = new ROSLIB.Topic({
+      ros,
+      name: COSTMAP_FILTER_INFO_TOPIC,
+      messageType: "nav2_msgs/msg/CostmapFilterInfo",
+      queue_size: 1,
+      latch: true,
+    });
+    keepoutMaskPublisherRef.current = maskPublisher;
+    costmapFilterInfoPublisherRef.current = infoPublisher;
+    infoPublisher.publish(new ROSLIB.Message({
+      header: { stamp: { sec: 0, nanosec: 0 }, frame_id: "map" },
+      type: 0,
+      filter_mask_topic: KEEPOUT_MASK_TOPIC,
+      base: 0.0,
+      multiplier: 1.0,
+    }));
+    const currentMask = buildKeepoutMask(mapDataRef.current, virtualWallsRef.current);
+    if (currentMask) maskPublisher.publish(currentMask);
     return () => {
-      window.clearInterval(publishTimer);
-      publisher.unadvertise();
-      virtualWallPublisherRef.current = null;
+      maskPublisher.unadvertise();
+      infoPublisher.unadvertise();
+      keepoutMaskPublisherRef.current = null;
+      costmapFilterInfoPublisherRef.current = null;
     };
   }, [ros]);
+
+  useEffect(() => {
+    localStorage.setItem(VIRTUAL_WALLS_KEY, JSON.stringify(virtualWalls));
+    const mask = buildKeepoutMask(mapData, virtualWalls);
+    if (mask) keepoutMaskPublisherRef.current?.publish(mask);
+  }, [mapData, virtualWalls]);
 
   useEffect(() => () => {
     if (actionMessageHandlerRef.current && ros?.socket) {
@@ -529,14 +593,29 @@ function Visualizer() {
       const dy = end.y - start.y;
       const length = Math.hypot(dx, dy);
       if (length < 0.03) return;
+      const zone = new THREE.Mesh(
+        new THREE.BoxGeometry(length, KEEPOUT_WALL_RADIUS * 2, 0.02),
+        new THREE.MeshBasicMaterial({
+          color: preview ? 0xffa45b : 0xff514d,
+          transparent: true,
+          opacity: preview ? 0.28 : 0.24,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      zone.position.set((start.x + end.x) / 2, (start.y + end.y) / 2, 0.055);
+      zone.rotation.z = Math.atan2(dy, dx);
+      zone.renderOrder = 8;
+      group.add(zone);
+
       const material = new THREE.MeshBasicMaterial({
         color: preview ? 0xffa45b : 0xff514d,
         transparent: preview,
-        opacity: preview ? 0.65 : 0.95,
+        opacity: preview ? 0.78 : 0.98,
         depthWrite: false,
         side: THREE.DoubleSide,
       });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, 0.09, 0.035), material);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, 0.08, 0.035), material);
       mesh.position.set((start.x + end.x) / 2, (start.y + end.y) / 2, 0.075);
       mesh.rotation.z = Math.atan2(dy, dx);
       mesh.renderOrder = 8;
@@ -903,34 +982,14 @@ function Visualizer() {
     setGoalStatus(nextMode ? "Drag on the map to place a Nav2 virtual wall" : "Virtual wall drawing finished");
   };
 
-  const clearNav2Costmaps = () => {
-    if (!ros?.isConnected) return;
-    [
-      ["/global_costmap/clear_entirely_global_costmap", "global"],
-      ["/local_costmap/clear_entirely_local_costmap", "local"],
-    ].forEach(([name, label]) => {
-      const service = new ROSLIB.Service({ ros, name, serviceType: "nav2_msgs/srv/ClearEntireCostmap" });
-      service.callService(
-        new ROSLIB.ServiceRequest({}),
-        () => service.dispose?.(),
-        (error) => {
-          console.warn(`Could not clear ${label} costmap after virtual wall edit`, error);
-          service.dispose?.();
-        }
-      );
-    });
-  };
-
   const deleteVirtualWall = (wallId) => {
     setVirtualWalls((walls) => walls.filter((wall) => wall.id !== wallId));
-    setGoalStatus("Virtual wall removed; refreshing Nav2 costmaps");
-    window.setTimeout(clearNav2Costmaps, 800);
+    setGoalStatus("Virtual wall removed from the Nav2 keepout mask");
   };
 
   const clearVirtualWalls = () => {
     setVirtualWalls([]);
-    setGoalStatus("Virtual walls cleared; refreshing Nav2 costmaps");
-    window.setTimeout(clearNav2Costmaps, 800);
+    setGoalStatus("Virtual walls cleared from the Nav2 keepout mask");
   };
 
   const updateGoalMarker = (start, end) => {
@@ -1030,7 +1089,7 @@ function Visualizer() {
         y2: end.y,
         frameId: "map",
       }]);
-      setGoalStatus("Virtual wall added; Nav2 must use the provided costmap config to avoid it");
+      setGoalStatus("Virtual wall added to the Nav2 keepout mask");
       return;
     }
     if (createWaypointMode) {
@@ -1286,7 +1345,7 @@ function Visualizer() {
                     <strong>Virtual walls ({virtualWalls.length})</strong>
                     <button type="button" aria-label="Close virtual wall menu" onClick={() => setVirtualWallMenuOpen(false)}>×</button>
                   </div>
-                  <small>Drag on the map to add a wall. Nav2 receives it as a marked obstacle.</small>
+                  <small>Drag on the map to add a hard Nav2 keepout zone.</small>
                   {virtualWalls.length > 0 ? (
                     <div className="virtual-wall-list">
                       {virtualWalls.map((wall, index) => (
@@ -1300,7 +1359,8 @@ function Visualizer() {
                       <button type="button" className="clear-positions-button" onClick={clearVirtualWalls}>Clear all virtual walls</button>
                     </div>
                   ) : <small>No virtual walls yet.</small>}
-                  <small className="virtual-wall-nav2-note">The current Nav2 costmaps do not subscribe to virtual walls yet. Stop Nav2, then restart it with this config:</small>
+                  <small className="virtual-wall-storage-note">Walls are saved in this browser: localStorage key <code>funviz.virtualWalls</code>.</small>
+                  <small className="virtual-wall-nav2-note">The current Nav2 launch must load KeepoutFilter. Stop it, then restart with:</small>
                   <code className="virtual-wall-launch-command">TURTLEBOT3_MODEL=waffle ros2 launch turtlebot3_navigation2 navigation2.launch.py use_sim_time:=true params_file:=/home/zyme/ros_ws/funviz/src/funviz/nav2_virtual_walls.yaml</code>
                 </div>
               )}
@@ -1447,6 +1507,22 @@ function Visualizer() {
           onTouchEnd={handleTouchEnd}
           onContextMenu={(event) => event.preventDefault()}
         >
+          <button
+            type="button"
+            className={`camera-preview-toggle${cameraPreviewOpen ? " is-open" : ""}`}
+            aria-label={cameraPreviewOpen ? "Close camera preview" : "Open camera preview"}
+            aria-expanded={cameraPreviewOpen}
+            title={cameraPreviewOpen ? "Close camera preview" : `View camera (${topics.camera})`}
+            onMouseDown={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
+            onClick={(event) => { event.stopPropagation(); setCameraPreviewOpen((open) => !open); }}
+          >
+            {cameraPreviewOpen && cameraImage ? (
+              <img className="camera-preview-image" src={cameraImage} alt="Robot camera view" />
+            ) : (
+              <img className="camera-preview-icon" src={cameraIconUrl} alt="" aria-hidden="true" />
+            )}
+          </button>
           <div className="canvas-mount" ref={mountRef} />
         </div>
         {goalStatus && <div className="goal-feedback" role="status">{goalStatus}</div>}

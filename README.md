@@ -1,8 +1,13 @@
 ## On Development Project
 
+For Humble go for main branch 
+if the robot doens't move
+
+    change the msg type of cmd velocity (find with jazzy I commented them)
+
 # $\color{#00c853}{\text{FunViz}}$
 
-FunViz သည် ROS 2 robot data များကို browser ထဲတွင် 2D/3D ပုံဖော်ပြသည့် React application ဖြစ်သည်။ `rosbridge_server` မှတစ်ဆင့် ROS 2 နှင့် WebSocket ချိတ်ဆက်ပြီး map၊ LiDAR၊ odometry နှင့် TF data များကို လက်ခံသည်။
+FunViz က ROS 2 robot data များကို browser ထဲတွင် 2D/3D ပုံဖော်ပြသည့် React application ဖြစ်သည်။ `rosbridge_server` မှတစ်ဆင့် ROS 2 နှင့် WebSocket ချိတ်ဆက်ပြီး map၊ LiDAR၊ odometry နှင့် TF data များကို renender လုပ်တယ်
 
 ## $\color{red}{\text{လိုအပ်ချက်များ}}$
 
@@ -108,4 +113,5 @@ References:
 
 -- TODO
 
-- keep out filter ထည့်ရန်
+- mode change အတွက် robot backend အသစ်ရေးရန်။(srv or topic?)
+- **Warning:** Create Point များနှင့် Virtual Wall များကို လက်ရှိ browser `localStorage` ထဲတွင်သာ သိမ်းထားသည် (`funviz.savedPositions` နှင့် `funviz.virtualWalls`)။ Project folder ထဲသို့ JSON file အဖြစ် မသိမ်းသေးပါ။ Browser ၏ site data ကိုရှင်းလင်းခြင်း သို့မဟုတ် အခြား browser/profile သုံးခြင်းကြောင့် သိမ်းထားသော data များ ပျောက်နိုင်သည်။ အမြဲတမ်း JSON file persistence အတွက် backend သို့မဟုတ် import/export လုပ်ဆောင်ချက် ထည့်ရန်။
