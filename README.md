@@ -1,50 +1,89 @@
-## On Development Project
-
-For Humble go for main branch 
-if the robot doens't move
-
-    change the msg type of cmd velocity (find with jazzy I commented them)
-
 # $\color{#00c853}{\text{FunViz}}$
 
 FunViz က ROS 2 robot data များကို browser ထဲတွင် 2D/3D ပုံဖော်ပြသည့် React application ဖြစ်သည်။ `rosbridge_server` မှတစ်ဆင့် ROS 2 နှင့် WebSocket ချိတ်ဆက်ပြီး map၊ LiDAR၊ odometry နှင့် TF data များကို renender လုပ်တယ်
 
-## $\color{red}{\text{လိုအပ်ချက်များ}}$
+## $\color{red}{\text{တပ်ဆင်ရန်လိုအပ်ချက်များ}}$
 
 - Node.js နှင့် npm
-- ROS 2 ပါဝင်သော environment
-- ROS 2 workspace ထဲတွင် `rosbridge_server` package တပ်ဆင်ထားခြင်း
-- Data ကြည့်ရန် ROS topics များ ထုတ်လွှင့်နေသော robot သို့မဟုတ် simulator
+- ROS 2 environment နှင့် `rosbridge_server` package
+- Browser မှ ROS data ကြည့်ရန် robot သို့မဟုတ် simulator က ROS topic များ ထုတ်လွှင့်နေရမည်။
+- Arduino project များကို compile/upload လုပ်ရန် PlatformIO Core (`pio`) လိုအပ်သည်။ PlatformIO installer သည် သီးခြား Python environment ကို စီမံပေးသည်။
 
-## $\color{red}{\text{စတင်အသုံးပြုခြင်း}}$
+## $\color{red}{\text{FunViz တပ်ဆင်ခြင်း}}$
 
-Terminal တစ်ခုတွင် project directory ထဲမှ web application ကို စတင်ပါ။
-
-```
-$your_ws
-```
+Terminal တစ်ခုတွင် repository directory သို့ဝင်ပြီး JavaScript dependencies များ တပ်ဆင်ပါ။
 
 ```bash
-# // cd /home/zyme/ros_ws/funviz/src/funviz
+cd /home/zyme/ros_ws/funviz/src/funviz
 npm install
-npm start
 ```
 
-Browser တွင် `http://localhost:3000` ကို ဖွင့်ပါ။
+## $\color{red}{\text{ROS 2 နှင့် rosbridge စတင်ခြင်း}}$
 
-ROS 2 environment ကို source လုပ်ထားသော အခြား terminal တစ်ခုတွင် WebSocket server ကို စတင်ပါ။
+Terminal တစ်ခုတွင် ROS 2 ကို source လုပ်ပြီး WebSocket bridge ကို စတင်ပါ။ `humble` ကို အသုံးပြုနေသော ROS 2 distro အမည်ဖြင့် အစားထိုးပါ။
 
 ```bash
+source /opt/ros/humble/setup.bash
 ros2 launch rosbridge_server rosbridge_websocket_launch.xml
 ```
 
-ပုံမှန်အားဖြင့် app သည် လက်ရှိ host ၏ port `9090` ကို အသုံးပြုပြီး `ws://<host>:9090` သို့ ချိတ်ဆက်သည်။ Browser နှင့် ROS bridge သည် စက်မတူပါက bridge host နှင့် port ကို မှန်ကန်စွာ ရောက်ရှိနိုင်ကြောင်း စစ်ဆေးပါ။ URL ကို သတ်မှတ်လိုပါက project root တွင် `.env.local` ဖိုင်ဖန်တီးပြီး အောက်ပါအတိုင်း ထည့်ပါ။
+ပုံမှန်အားဖြင့် bridge သည် port `9090` တွင် အလုပ်လုပ်သည်။ FunViz နှင့် bridge သည် စက်မတူပါက project root ရှိ `.env.local` ထဲတွင် bridge URL သတ်မှတ်ပါ။
 
 ```dotenv
 REACT_APP_ROSBRIDGE_URL=ws://192.168.1.20:9090
 ```
 
-URL ထဲက `192.168.1.20` ကို သင့် rosbridge server ၏ host ဖြင့် အစားထိုးပါ။ `.env.local` ပြင်ဆင်ပြီးနောက် `npm start` ကို ပြန်စတင်ပါ။
+`192.168.1.20` ကို rosbridge စက်၏ IP ဖြင့် အစားထိုးပါ။
+
+## $\color{red}{\text{FunViz ကို စတင်အသုံးပြုခြင်း}}$
+
+အခြား terminal တစ်ခုတွင် project ကို စတင်ပြီး browser မှ `http://localhost:3000` ကို ဖွင့်ပါ။ `npm start` သည် React application နှင့် JSON data API နှစ်ခုလုံးကို စတင်ပေးသည်။
+
+```bash
+cd /home/zyme/ros_ws/funviz/src/funviz
+npm start
+```
+
+`.env.local` ကို ပြင်ဆင်ပြီးပါက `npm start` ကို ပြန်စတင်ပါ။
+
+## $\color{red}{\text{Arduino compile နှင့် upload အတွက် PlatformIO တပ်ဆင်ခြင်း}}$
+
+Linux တွင် PlatformIO Core တပ်ဆင်ရန် အောက်ပါ command များကို run ပါ။ Installer သည် PlatformIO အတွက် သီးခြား Python environment ဖန်တီးပေးသည်။
+
+```bash
+cd /home/zyme/ros_ws/funviz/src/funviz
+curl -fsSL -o /tmp/get-platformio.py https://raw.githubusercontent.com/platformio/platformio-core-installer/master/get-platformio.py
+export PYTHONPATH=""
+python3 /tmp/get-platformio.py
+mkdir -p "$HOME/.local/bin"
+ln -sf "$HOME/.platformio/penv/bin/pio" "$HOME/.local/bin/pio"
+export PATH="$PATH:$HOME/.local/bin"
+pio --version
+```
+
+Terminal အသစ်များတွင်လည်း `pio` command ရရှိစေရန် PATH ကို `~/.profile` ထဲသို့ ထည့်ပြီး လက်ရှိ terminal တွင် source လုပ်ပါ။
+
+```bash
+echo 'export PATH="$PATH:$HOME/.local/bin"' >> "$HOME/.profile"
+source "$HOME/.profile"
+pio --version
+```
+
+Windows အတွက် PlatformIO ၏ [တပ်ဆင်ခြင်းလမ်းညွှန်](https://docs.platformio.org/en/stable/core/installation/methods/installer-script.html) ကို ကြည့်ပါ။ PlatformIO ကို တပ်ဆင်ပြီးနောက် `pio --version` အောင်မြင်ကြောင်း စစ်ပြီးမှ FunViz ကို စတင်ပါ။
+
+ESP32 default project သည် PlatformIO `espressif32` platform `8.0.0` နှင့် Arduino ESP32 core `3.3.12` ကို သုံးသည်။ မူလ libraries များမှာ `bblanchon/ArduinoJson@7.4.3`, `knolleary/PubSubClient@2.8.0`, `adafruit/Adafruit Unified Sensor@1.1.15`, နှင့် `adafruit/Adafruit NeoPixel@1.15.6` ဖြစ်သည်။ Programming session တွင် board နှင့် library များကို ပြင်နိုင်သည်။
+
+## $\color{red}{\text{တပ်ဆင်မှုအခက်အခဲဖြေရှင်းခြင်း}}$
+
+- Programming session တွင် PlatformIO မတွေ့ပါက `pio --version` စစ်ပါ။ မတွေ့ပါက PATH ပြင်ပြီး FunViz ကို ပြန်စတင်ပါ။
+- `InvalidJSONFile: Could not load broken JSON` နှင့် `.platformio/packages/.../.piopm` ပြပါက အမှားထဲရှိ package directory ကို အမည်ပြောင်းထားပြီး Compile သို့မဟုတ် Upload ကို ထပ်လုပ်ပါ။ PlatformIO သည် package ကို ပြန်လည် download လုပ်မည်။ ဥပမာ `toolchain-xtensa-esp-elf` အတွက်—
+
+```bash
+mv "$HOME/.platformio/packages/toolchain-xtensa-esp-elf" \
+  "$HOME/.platformio/packages/toolchain-xtensa-esp-elf.broken-$(date +%Y%m%d-%H%M%S)"
+```
+
+- Wi-Fi OTA upload လုပ်ရန် board တွင် ArduinoOTA လက်ခံနိုင်သော firmware ကို USB မှတစ်ဆင့် အရင်တင်ထားရမည်။
 
 ## $\color{red}{\text{လုပ်ဆောင်ချက်များ}}$
 
@@ -55,7 +94,7 @@ URL ထဲက `192.168.1.20` ကို သင့် rosbridge server ၏ host �
 - Create Point, Virtual Wall, RMW topic နှင့် fixed frame settings များကို `src/data/points.json`, `src/data/virtual_walls.json` နှင့် `src/data/settings.json` ထဲတွင် သိမ်းသည်။ `npm start` သည် React app နှင့် JSON data API နှစ်ခုလုံးကို စတင်ပေးသည်။
 - ဘယ်ဘက် panel မှ `Navigation`, `Mapping`, `Remapping` mode များကို `/change_mode` topic သို့ တောင်းဆိုနိုင်သည်။ ထို mode များကို လက်ခံကိုင်တွယ်ပေးမည့် ROS node သည် သီးခြားလိုအပ်သည်။
 - Virtual joystick ဖြင့် `geometry_msgs/msg/Twist` command များကို ထုတ်လွှင့်နိုင်သည်။ အသုံးမပြုမီ velocity topic နှင့် robot ကိုက်ညီကြောင်း စစ်ဆေးပါ။
-- `Programming session` တွင် JavaScript canvas sketch နှင့် ESP32 Arduino code ရေးသား၊ browser ထဲတွင် သိမ်းဆည်း၊ `.js` သို့မဟုတ် `.ino` ဖိုင်အဖြစ် download လုပ်နိုင်သည်။
+- `Programming session` တွင် JavaScript canvas sketch နှင့် Arduino C++ project များရေးသားနိုင်သည်။ Arduino source ကို `src/main.cpp` အဖြစ်သုံးပြီး `Download project ZIP` မှ `platformio.ini`၊ board နှင့် pinned libraries များပါဝင်သော project ကို ရယူနိုင်သည်။ PlatformIO ဖြင့် compile လုပ်ခြင်းနှင့် USB သို့မဟုတ် ESP OTA ဖြင့် upload လုပ်ခြင်းလည်း ပါဝင်သည်။
 
 ## $\color{red}{\text{ROS topic များ}}$
 
@@ -109,13 +148,15 @@ References:
 - [Visualizer and navigation controls](./src/App.js)
 - [Operating modes and topic settings](./src/components/NavPanel.js)
 - [Programming session](./src/pages/ProgrammingSession.js)
+- [PlatformIO Core installation](https://docs.platformio.org/en/stable/core/installation/methods/installer-script.html)
+- [PlatformIO shell commands](https://docs.platformio.org/en/stable/core/installation/shell-commands.html)
 
 
 
 -- TODO
 
 - mode change အတွက် robot backend အသစ်ရေးရန်။(srv or topic?)
-- **Warning:** JSON ဖိုင်များကို local data API ကရေးသားသည်။ UI ကို `npm run start:ui` ဖြင့်သာ စတင်ပါက data API မပါဝင်သဖြင့် JSON ထဲသို့ သိမ်းမည်မဟုတ်ပါ။ ပုံမှန်အသုံးပြုရန် `npm start` ကိုသုံးပါ။
+- **Warning:** JSON ဖိုင်များနှင့် PlatformIO job များကို local data API ကကိုင်တွယ်သည်။ `npm start` ဖြင့် app နှင့် API ကိုစတင်ပြီး PlatformIO Core ကို `PATH` ထဲတွင် ရရှိစေရမည်။ Wi-Fi upload အတွက် board တွင် OTA လက်ခံနိုင်သော firmware ကို ကြိုတင်တင်ထားရမည်။
 
 
 

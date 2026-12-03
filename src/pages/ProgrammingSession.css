@@ -133,7 +133,7 @@
   color: #edf3e8;
 }
 
-.ino-file-icon {
+.code-file-icon {
   display: inline-grid;
   width: 25px;
   height: 19px;
@@ -173,6 +173,145 @@
   color: var(--editor-text);
   font: inherit;
   font-size: 11px;
+}
+
+.arduino-project-options {
+  display: grid;
+  gap: 12px;
+  max-height: calc(100% - 120px);
+  overflow: auto;
+  margin-top: 18px;
+  padding: 0 7px 100px;
+  scrollbar-color: #56614c #202728;
+  scrollbar-width: thin;
+}
+
+.arduino-option-group {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.arduino-option-group > label {
+  color: var(--editor-muted);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.arduino-option-group input,
+.arduino-option-group select,
+.arduino-option-group textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 31px;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border: 1px solid #414c49;
+  border-radius: 2px;
+  outline: none;
+  background: #202728;
+  color: var(--editor-text);
+  font: inherit;
+  font-size: 10px;
+}
+
+.arduino-option-group textarea {
+  resize: vertical;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  line-height: 1.45;
+}
+
+.arduino-option-group small {
+  color: var(--editor-muted);
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+.arduino-dependencies-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.arduino-dependencies-heading label {
+  color: var(--editor-muted);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.arduino-dependencies-heading button {
+  padding: 3px 4px;
+  border: 1px solid #414c49;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--editor-accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 8px;
+}
+
+.board-search-row {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+}
+
+.board-search-row input,
+.board-search-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-search-row button {
+  width: 29px;
+  flex: 0 0 29px;
+  border: 1px solid #414c49;
+  border-radius: 2px;
+  background: #29312d;
+  color: var(--editor-accent);
+  cursor: pointer;
+}
+
+.platformio-state {
+  color: var(--editor-muted);
+  font-size: 9px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.platformio-state.ready {
+  color: var(--editor-accent);
+}
+
+.platformio-state.missing,
+.platformio-state.error {
+  color: #ffb4a8;
+}
+
+.arduino-actions {
+  position: absolute;
+  right: 12px;
+  bottom: 20px;
+  left: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--editor-line);
+  background: #1a2021;
+}
+
+.arduino-actions .editor-button {
+  min-width: 0;
+  padding: 0 5px;
+}
+
+.editor-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .sidebar-session-status {
@@ -241,6 +380,47 @@
   flex: 1;
   overflow: hidden;
   padding: 17px 0;
+}
+
+.platformio-console {
+  display: flex;
+  height: 170px;
+  flex: 0 0 170px;
+  flex-direction: column;
+  border-top: 1px solid var(--editor-line);
+  background: #121617;
+}
+
+.platformio-console-heading {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  color: var(--editor-muted);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.platformio-console-heading span {
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.platformio-console pre {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  margin: 0;
+  padding: 0 12px 10px;
+  color: #c7d3ca;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .line-numbers {
@@ -379,7 +559,7 @@
     font-size: 8px;
   }
 
-  .ino-file-icon {
+  .code-file-icon {
     width: 20px;
     flex: none;
   }
@@ -387,6 +567,33 @@
   .board-picker select {
     padding: 0 3px;
     font-size: 9px;
+  }
+
+  .arduino-project-options {
+    padding-right: 2px;
+    padding-left: 2px;
+  }
+
+  .arduino-option-group input,
+  .arduino-option-group select,
+  .arduino-option-group textarea {
+    padding-right: 3px;
+    padding-left: 3px;
+    font-size: 8px;
+  }
+
+  .arduino-option-group > label {
+    font-size: 7px;
+  }
+
+  .arduino-actions {
+    right: 6px;
+    left: 6px;
+  }
+
+  .platformio-console {
+    height: 130px;
+    flex-basis: 130px;
   }
 
   .sketch-code {

@@ -1,5 +1,15 @@
 {
-  "initialized": false,
-  "topics": {},
-  "fixedFrame": ""
+  "initialized": true,
+  "topics": {
+    "map": "/map",
+    "scan": "/scan",
+    "odometry": "/odom",
+    "tf": "/tf",
+    "tfStatic": "/tf_static",
+    "velocity": "/cmd_vel",
+    "initialPose": "/initialpose",
+    "path": "/plan",
+    "camera": "/camera/image_raw/compressed"
+  },
+  "fixedFrame": "map"
 }
