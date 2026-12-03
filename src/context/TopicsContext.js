@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useState } from "react";
+import React, { createContext, useCallback, useEffect, useState } from "react";
+import { loadJsonData, saveJsonData } from "../data/dataStore";
 
 const STORAGE_KEY = "funviz.rosTopics";
 const FIXED_FRAME_KEY = "funviz.fixedFrame";
@@ -34,6 +35,50 @@ export const TopicsProvider = ({ children }) => {
   });
   const [fixedFrame, setFixedFrameState] = useState(() => localStorage.getItem(FIXED_FRAME_KEY) || "");
   const [availableFrames, setAvailableFramesState] = useState([]);
+  const [settingsReady, setSettingsReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const loadSettings = async () => {
+      try {
+        const savedSettings = await loadJsonData("settings");
+        let nextTopics;
+        let nextFixedFrame;
+        if (savedSettings.initialized) {
+          nextTopics = { ...DEFAULT_TOPICS, ...savedSettings.topics };
+          nextFixedFrame = savedSettings.fixedFrame || "";
+        } else {
+          const legacyTopics = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+          nextTopics = { ...DEFAULT_TOPICS, ...legacyTopics };
+          nextFixedFrame = localStorage.getItem(FIXED_FRAME_KEY) || "";
+          await saveJsonData("settings", {
+            initialized: true,
+            topics: nextTopics,
+            fixedFrame: nextFixedFrame,
+          });
+          localStorage.removeItem(STORAGE_KEY);
+          localStorage.removeItem(FIXED_FRAME_KEY);
+        }
+        if (active) {
+          setTopics(nextTopics);
+          setFixedFrameState(nextFixedFrame);
+        }
+      } catch (error) {
+        console.error("Could not load FunViz settings JSON; keeping browser settings until the API is available:", error);
+      } finally {
+        if (active) setSettingsReady(true);
+      }
+    };
+
+    loadSettings();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!settingsReady) return;
+    saveJsonData("settings", { initialized: true, topics, fixedFrame })
+      .catch((error) => console.error("Could not save RMW settings to src/data/settings.json:", error));
+  }, [settingsReady, topics, fixedFrame]);
 
   const updateTopics = (nextTopics) => {
     const normalized = Object.fromEntries(Object.keys(DEFAULT_TOPICS).map((key) => {

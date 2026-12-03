@@ -703,6 +703,16 @@
   background: #40512f;
 }
 
+.topic-storage-note {
+  color: #9ba7a0;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.topic-storage-note code {
+  color: #d7f39a;
+}
+
 @media (max-width: 700px) {
   .nav-panel {
     width: min(var(--nav-panel-width, 204px), calc(100vw - 44px));

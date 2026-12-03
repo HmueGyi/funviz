@@ -20,6 +20,7 @@ import initialPoseIconUrl from "./icons/init_pose.svg";
 import positionMarkerIconUrl from "./icons/position_marker.svg";
 import wallIconUrl from "./icons/wall.svg";
 import cameraIconUrl from "./icons/camera.svg";
+import { loadJsonData, saveJsonData } from "./data/dataStore";
 
 const normalizeFrameId = (frameId) => (frameId || "").replace(/^\//, "");
 const SAVED_POSITIONS_KEY = "funviz.savedPositions";
@@ -192,6 +193,49 @@ function Visualizer() {
   const [goalStatus, setGoalStatus] = useState("");
   const [cameraPreviewOpen, setCameraPreviewOpen] = useState(false);
   const [cameraImage, setCameraImage] = useState("");
+  const [jsonStoreReady, setJsonStoreReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const migrateExistingData = async () => {
+      try {
+        const [pointsFile, wallsFile] = await Promise.all([
+          loadJsonData("points"),
+          loadJsonData("virtual_walls"),
+        ]);
+        const legacyPoints = JSON.parse(localStorage.getItem(SAVED_POSITIONS_KEY) || "[]");
+        const legacyWalls = JSON.parse(localStorage.getItem(VIRTUAL_WALLS_KEY) || "[]");
+        const points = pointsFile.initialized
+          ? pointsFile.points
+          : Array.isArray(legacyPoints) ? legacyPoints : [];
+        const walls = wallsFile.initialized
+          ? wallsFile.walls
+          : Array.isArray(legacyWalls) ? legacyWalls : [];
+
+        if (!active) return;
+        setSavedPositions(Array.isArray(points)
+          ? points.filter((point) => point?.id && point?.name && Number.isFinite(point.x) && Number.isFinite(point.y))
+          : []);
+        setVirtualWalls(Array.isArray(walls)
+          ? walls.filter((wall) => wall?.id && [wall.x1, wall.y1, wall.x2, wall.y2].every(Number.isFinite))
+          : []);
+
+        await Promise.all([
+          ...(!pointsFile.initialized ? [saveJsonData("points", { initialized: true, points })] : []),
+          ...(!wallsFile.initialized ? [saveJsonData("virtual_walls", { initialized: true, walls })] : []),
+        ]);
+        localStorage.removeItem(SAVED_POSITIONS_KEY);
+        localStorage.removeItem(VIRTUAL_WALLS_KEY);
+      } catch (error) {
+        console.error("Could not load FunViz JSON data; retaining browser data until the API is available:", error);
+      } finally {
+        if (active) setJsonStoreReady(true);
+      }
+    };
+
+    migrateExistingData();
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     setCameraImage("");
@@ -220,8 +264,16 @@ function Visualizer() {
   }, [cameraPreviewOpen, ros, topics.camera]);
 
   useEffect(() => {
-    localStorage.setItem(SAVED_POSITIONS_KEY, JSON.stringify(savedPositions));
-  }, [savedPositions]);
+    if (!jsonStoreReady) return;
+    saveJsonData("points", { initialized: true, points: savedPositions })
+      .catch((error) => console.error("Could not save points to src/data/points.json:", error));
+  }, [jsonStoreReady, savedPositions]);
+
+  useEffect(() => {
+    if (!jsonStoreReady) return;
+    saveJsonData("virtual_walls", { initialized: true, walls: virtualWalls })
+      .catch((error) => console.error("Could not save virtual walls to src/data/virtual_walls.json:", error));
+  }, [jsonStoreReady, virtualWalls]);
 
   virtualWallsRef.current = virtualWalls;
   mapDataRef.current = mapData;
@@ -262,7 +314,6 @@ function Visualizer() {
   }, [ros]);
 
   useEffect(() => {
-    localStorage.setItem(VIRTUAL_WALLS_KEY, JSON.stringify(virtualWalls));
     const mask = buildKeepoutMask(mapData, virtualWalls);
     if (mask) keepoutMaskPublisherRef.current?.publish(mask);
   }, [mapData, virtualWalls]);
@@ -1359,7 +1410,7 @@ function Visualizer() {
                       <button type="button" className="clear-positions-button" onClick={clearVirtualWalls}>Clear all virtual walls</button>
                     </div>
                   ) : <small>No virtual walls yet.</small>}
-                  <small className="virtual-wall-storage-note">Walls are saved in this browser: localStorage key <code>funviz.virtualWalls</code>.</small>
+                  <small className="virtual-wall-storage-note">Saved in <code>src/data/virtual_walls.json</code>.</small>
                   <small className="virtual-wall-nav2-note">The current Nav2 launch must load KeepoutFilter. Stop it, then restart with:</small>
                   <code className="virtual-wall-launch-command">TURTLEBOT3_MODEL=waffle ros2 launch turtlebot3_navigation2 navigation2.launch.py use_sim_time:=true params_file:=/home/zyme/ros_ws/funviz/src/funviz/nav2_virtual_walls.yaml</code>
                 </div>
@@ -1389,6 +1440,7 @@ function Visualizer() {
                     <strong>Saved positions</strong>
                     <button type="button" aria-label="Close saved positions" onClick={() => setPositionMenuOpen(false)}>×</button>
                   </div>
+                  <small className="saved-position-storage-note">Saved in <code>src/data/points.json</code>.</small>
                   <button type="button" className="add-saved-position-button" onClick={handleCreatePoint}>
                     <span className="add-position-plus" aria-hidden="true">{createWaypointMode ? "−" : "+"}</span>
                     {createWaypointMode ? "Cancel point placement" : "Add another point"}

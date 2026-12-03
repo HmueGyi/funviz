@@ -266,6 +266,7 @@ const NavPanel = ({ ros, fixedFrame, setFixedFrame, mapData, odomData, showTfFra
             <button className="topic-apply" type="submit">
               Apply topics
             </button>
+            <small className="topic-storage-note">RMW topics and fixed frame are saved in <code>src/data/settings.json</code>.</small>
           </form>
         )}
       </div>
